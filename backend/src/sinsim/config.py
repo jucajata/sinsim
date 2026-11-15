@@ -20,7 +20,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from sinsim.domain.limits import LoadingLimit, VoltageBand
 
@@ -172,6 +172,64 @@ class ShortCircuitCfg(_Model):
     voltage_reference_source: str
 
 
+class VoltageModelCfg(_Model):
+    """Modelo de tensión y potencia reactiva del flujo (spec 005, data-model §7).
+
+    Cada valor cita su fuente (constitución III.9). Las bandas no tienen norma propia: la
+    regulación fija los rangos admisibles (`[limits.voltage]`) y el orden de las acciones (RUR art.
+    7.1.5.5.8.1); los valores los aprobó el usuario el 2026-11-13.
+    """
+
+    model: Literal["controlado", "simple"]
+    model_source: str
+    capacitor_in_below_pu: float = Field(gt=0, lt=2)
+    capacitor_out_above_pu: float = Field(gt=0, lt=2)
+    reactor_in_above_pu: float = Field(gt=0, lt=2)
+    reactor_in_above_500_pu: float = Field(gt=0, lt=2)
+    reactor_out_below_pu: float = Field(gt=0, lt=2)
+    shunt_bands_source: str
+    tap_band_pu: tuple[float, float]
+    tap_band_source: str
+    setpoint_start_pu: float = Field(gt=0, lt=2)
+    setpoint_min_pu: float = Field(gt=0, lt=2)
+    setpoint_max_pu: float = Field(gt=0, lt=2)
+    setpoint_step_pu: float = Field(gt=0, lt=0.5)
+    setpoint_source: str
+    setpoint_search_hops: int = Field(ge=1)
+    setpoint_gens_per_bus: int = Field(ge=1)
+    max_iterations: int = Field(ge=1)
+    control_loop_source: str
+    q_min_ratio: float = Field(le=0)
+    cos_phi_default: float = Field(gt=0, le=1)
+    q_limits_source: str
+    units_online_rule: Literal["menor_numero_que_cubre_p"]
+    units_online_source: str
+    generic_step_up_bins_mva: tuple[float, float]
+    generic_step_up_source: str
+    line_reactor_marker: str
+    line_reactor_source: str
+
+    @model_validator(mode="after")
+    def _bands(self) -> VoltageModelCfg:
+        if not self.capacitor_in_below_pu < self.capacitor_out_above_pu:
+            raise ValueError("capacitor_in_below_pu debe ser menor que capacitor_out_above_pu")
+        if not self.reactor_out_below_pu < min(
+            self.reactor_in_above_pu, self.reactor_in_above_500_pu
+        ):
+            raise ValueError("reactor_out_below_pu debe ser menor que los umbrales de entrada")
+        lo, hi = self.tap_band_pu
+        if not 0 < lo < hi < 2:
+            raise ValueError("tap_band_pu debe ser [mínimo, máximo] con 0 < mínimo < máximo < 2")
+        if not self.setpoint_min_pu <= self.setpoint_start_pu <= self.setpoint_max_pu:
+            raise ValueError(
+                "la consigna inicial debe estar entre setpoint_min_pu y setpoint_max_pu"
+            )
+        a, b = self.generic_step_up_bins_mva
+        if not 0 < a < b:
+            raise ValueError("generic_step_up_bins_mva debe ser [límite 1, límite 2] creciente")
+        return self
+
+
 class Config(_Model):
     """Configuración completa de `defaults.toml`."""
 
@@ -185,6 +243,7 @@ class Config(_Model):
     attribution: AttributionCfg
     unifilares: UnifilaresCfg
     shortcircuit: ShortCircuitCfg
+    voltage: VoltageModelCfg
 
     def voltage_bands(self) -> list[VoltageBand]:
         """Bandas de tensión para `domain.limits`."""

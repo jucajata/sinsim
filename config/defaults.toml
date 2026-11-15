@@ -144,3 +144,51 @@ international_links_source = "Supuesto S29 aprobado por el usuario el 2026-10-25
 # clase del modelo (S26).
 voltage_reference = "paratec_nominal"
 voltage_reference_source = "IEC 60909-0:2016 §3 (U_n = tensión nominal del sistema); supuesto S26 (decisión del agente, 2026-10-25)"
+
+[voltage]
+# Modelo de tensión y potencia reactiva del flujo AC (spec 005). «controlado»: elevadores en el
+# flujo, límites de Q para todo generador y control externo determinista de reactores,
+# condensadores, taps y consignas, en el orden de la RUR, art. 7.1.5.5.8.1. «simple»: el modelo de
+# la 0.7.x (S5, S6, condensadores fijos, sin elevadores).
+model = "controlado"
+model_source = "Spec 005, FR-085; decisión del usuario del 2026-11-13"
+# Bandas de maniobra de condensadores y reactores maniobrables (S36). Un condensador entra si la
+# tensión de su barra baja de 0,97 pu y sale si supera 1,03 pu; un reactor entra si supera 1,03 pu
+# (1,02 pu en 500 kV, cuyo máximo admisible es 1,05) y sale si baja de 0,97 pu.
+capacitor_in_below_pu = 0.97
+capacitor_out_above_pu = 1.03
+reactor_in_above_pu = 1.03
+reactor_in_above_500_pu = 1.02
+reactor_out_below_pu = 0.97
+shunt_bands_source = "Supuesto S36 aprobado por el usuario el 2026-11-13; sin norma propia (RUR art. 7.1.5.5.8.1 fija solo el orden de las acciones)"
+# Banda del lado regulado de los transformadores con cambiador bajo carga (S36).
+tap_band_pu = [0.98, 1.02]
+tap_band_source = "Supuesto S36 aprobado por el usuario el 2026-11-13"
+# Consigna de tensión en la terminal del generador (S39): arranca en 1,02 pu y, como última acción
+# del control, se ajusta en pasos de 0,01 pu dentro de 0,95–1,05 pu.
+setpoint_start_pu = 1.02
+setpoint_min_pu = 0.95
+setpoint_max_pu = 1.05
+setpoint_step_pu = 0.01
+setpoint_source = "Supuesto S39 (opción C) aprobado por el usuario el 2026-11-13, consigna inicial de 1,02 pu elegida el 2026-11-14 tras la validación interna; las consignas reales salen del planeamiento operativo eléctrico del CND (RUR art. 7.1.5.5.8.1), que no es público"
+# Para cada barra fuera de rango se ajustan los 2 generadores más cercanos a 4 saltos o menos;
+# el control para tras 40 flujos.
+setpoint_search_hops = 4
+setpoint_gens_per_bus = 2
+max_iterations = 40
+control_loop_source = "Spec 005, research R3 (prototipo sobre el snapshot 2026-10-20)"
+# Límites de Q no publicados (S32, S33): Q máx = P máx · tan(arccos cos φ); Q mín = −0,5 · Q máx;
+# cos φ = 0,9 si PARATEC no lo publica.
+q_min_ratio = -0.5
+cos_phi_default = 0.9
+q_limits_source = "Supuestos S32 y S33 aprobados por el usuario el 2026-11-13"
+# Unidades en línea de un recurso (S34): el menor número, de mayor a menor potencia, que cubre P.
+units_online_rule = "menor_numero_que_cubre_p"
+units_online_source = "Supuesto S34 aprobado por el usuario el 2026-11-13"
+# Elevador genérico (S35): mediana de los elevadores curados del snapshot en tres rangos de
+# potencia (< 50, 50–150 y > 150 MVA).
+generic_step_up_bins_mva = [50.0, 150.0]
+generic_step_up_source = "Supuesto S35 aprobado por el usuario el 2026-11-13 (misma regla de mediana que S12)"
+# Un reactor de línea no se maniobra aunque PARATEC lo marque maniobrable (FR-080).
+line_reactor_marker = "DE LINEA"
+line_reactor_source = "Spec 005, FR-080; regla de nombre de PARATEC (hallazgo F7 de /speckit-analyze)"

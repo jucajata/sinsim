@@ -123,6 +123,7 @@ REACTOR: Final[dict[str, str]] = {
     "nomU": "vn_kv",
     "elementState": "state",
     "compensatorType": "compensator_type",
+    "isManeuverable": "maneuverable",
 }
 
 CAPACITOR: Final[dict[str, str]] = {

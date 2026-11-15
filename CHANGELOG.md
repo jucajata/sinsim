@@ -8,6 +8,42 @@ proyecto está en desarrollo y el contenido de un caso puede cambiar entre versi
 Cada caso registra en su traza la versión de sinsim con que se calculó: para reproducir un
 resultado, usa el código de esa versión.
 
+## [Sin publicar]
+
+### Cambiado
+
+- **Modelo de tensión y potencia reactiva del flujo** (spec 005). El flujo AC usa por defecto el
+  modelo «controlado»:
+  - elevadores en el flujo, curados de `elevadores.csv` o genéricos;
+  - límites de Q para todo generador, imputados por factor de potencia cuando PARATEC no los
+    publica (S32, S33);
+  - un control determinista de condensadores, reactores maniobrables, taps con cambiador bajo
+    carga y consignas de generación, en el orden de la RUR (art. 7.1.5.5.8.1).
+
+  En el periodo 20 del 2026-10-20 quedan 27 de 591 barras fuera de rango (4,6 %), cada una con
+  su causa probable. Antes la mínima era 0,68 pu y 66 generadores sin límites de Q absorbían
+  871 Mvar. **Cambian el `case_id` y los resultados de todos
+  los casos.** El modelo de la 0.7.x sigue disponible con `[voltage] model = "simple"`.
+- El N-1 parte del estado de control de la ejecución base y no considera contingencia la salida
+  de un elevador del flujo.
+- Los taps tienen efecto: pandapower 3.x ignoraba su posición sin `tap_changer_type`. En el
+  modelo simple no cambia nada, porque los taps quedan en neutro.
+
+### Añadido
+
+- `control.csv` en la exportación del flujo. Columnas nuevas en `generadores.csv` (consigna,
+  límites de Q, en límite), `transformadores.csv` (`tap_pos`, filas «elevador») y
+  `violaciones.csv` (`cause`). Bloque «Control de tensión» en `sinsim run` y en la interfaz.
+- Columnas `ltc` (transformadores) y `maneuverable` (shunts) en las tablas normalizadas, desde
+  `ltcFlag` e `isManeuverable` de PARATEC. En los snapshots anteriores se derivan en memoria
+  desde `raw/`.
+
+### Limitación conocida
+
+- En el snapshot incluido, el periodo 21 sigue sin converger: con el modelo controlado, la red
+  queda más allá del punto de colapso de tensión en Mompox–Magangué (spec 005, research R13). Se
+  investigará aparte.
+
 ## [0.7.2] - 2026-11-10
 
 ### Corregido

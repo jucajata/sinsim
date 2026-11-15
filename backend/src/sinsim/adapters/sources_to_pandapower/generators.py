@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -121,6 +122,15 @@ def rdss_ohm(rdss_pu: float, vn_kv: float, sn_mva: float) -> float:
 def xdss_ohm(xdss_pu: float, vn_kv: float, sn_mva: float) -> float:
     """Reactancia subtransitoria en Ω: `xdss_pu · vn_kv² / sn_mva` (misma base que `rdss_ohm`)."""
     return xdss_pu * vn_kv**2 / sn_mva
+
+
+def q_max_mvar(p_max_mw: float, cos_phi: float) -> float:
+    """Q máxima de una unidad en Mvar a P máxima: `p_max_mw · tan(arccos(cos_phi))` (S32).
+
+    Spec 005, FR-076: se usa cuando PARATEC no publica el límite. Ejemplo: 90 MW con cos φ = 0,9
+    → 43,59 Mvar.
+    """
+    return p_max_mw * math.tan(math.acos(cos_phi))
 
 
 def _row(
@@ -245,6 +255,7 @@ __all__ = [
     "parse_generators",
     "parse_plants",
     "parse_units",
+    "q_max_mvar",
     "rdss_ohm",
     "xdss_ohm",
 ]

@@ -234,6 +234,106 @@ class Balance(Frozen):
     difference_mw: float
 
 
+# --- Modelo de tensión (spec 005, data-model §1, §4, §5) ------------------------------
+
+VoltageModel = Literal["controlado", "simple"]
+QLimitMethod = Literal["publicado", "factor_potencia", "factor_potencia_por_defecto"]
+StepUpKind = Literal["curado", "generico", "mixto"]
+ControlStage = Literal["reactor", "condensador", "tap", "consigna"]
+ControlStatus = Literal["cerrado", "sin_cerrar", "no_aplica"]
+StartStrategy = Literal["consigna_inicial", "consigna_maxima", "arranque_plano"]
+OutOfRangeCause = Literal[
+    "extremo_radial",
+    "generacion_en_limite",
+    "control_sin_cerrar",
+    "equipo_bloqueado",
+    "sin_causa_identificada",
+]
+BlockReason = Literal["impide_converger", "oscila"]
+
+
+class StepUpUse(Frozen):
+    """Elevador con que entra un recurso al flujo (FR-077, FR-078)."""
+
+    gen_id: str
+    kind: StepUpKind
+    trafo_ids: list[str]
+    sn_mva: float
+    vk_percent: float
+    vn_lv_kv: float
+    units_online: int
+
+
+class QLimitImputation(Frozen):
+    """Límites de reactiva imputados a un generador (FR-076, S32, S33)."""
+
+    gen_id: str
+    q_min_mvar: float
+    q_max_mvar: float
+    method: QLimitMethod
+    cos_phi: float | None = None
+
+
+class ShuntState(Frozen):
+    """Estado final de un condensador o reactor maniobrado por el control (FR-080)."""
+
+    shunt_id: str
+    kind: Literal["reactor", "capacitor"]
+    in_service: bool
+    bus: str
+    vm_pu_trigger: float
+    stage: ControlStage
+
+
+class TapState(Frozen):
+    """Posición final de un cambiador bajo carga fuera de neutro (FR-081)."""
+
+    trafo_id: str
+    tap_pos: float
+    tap_neutral: float
+    tap_min: float
+    tap_max: float
+    at_limit: bool
+
+
+class SetpointState(Frozen):
+    """Consigna final de un generador distinta de la inicial (FR-079)."""
+
+    gen_id: str
+    vm_pu: float
+    delta_pu: float
+
+
+class QLimitHit(Frozen):
+    """Generador en su límite de reactiva al final del control."""
+
+    gen_id: str
+    q_mvar: float
+    limit: Literal["min", "max"]
+
+
+class BlockedDevice(Frozen):
+    """Equipo que el control dejó quieto (research R3; hallazgo F2)."""
+
+    stage: ControlStage
+    element_id: str
+    reason: BlockReason
+
+
+class ControlReport(Frozen):
+    """Estado de control de una ejecución AC (FR-082, FR-084; data-model §5)."""
+
+    status: ControlStatus
+    iterations: int
+    start: StartStrategy | None = None
+    switched_shunts: list[ShuntState] = []
+    tap_changes: list[TapState] = []
+    setpoints: list[SetpointState] = []
+    generators_at_q_limit: list[QLimitHit] = []
+    blocked: list[BlockedDevice] = []
+    still_changing: list[str] = []
+
+
 class QualityReport(Frozen):
     """Reporte de calidad del caso (HU-2)."""
 
@@ -250,6 +350,11 @@ class QualityReport(Frozen):
     buses_without_subarea: list[str] = []
     """Barras del modelo cuya subestación no tiene subárea en PARATEC (FR-034)."""
     balance: Balance
+    voltage_model: VoltageModel = "simple"
+    """Modelo de tensión del caso (spec 005); los casos de la 0.7.x son «simple»."""
+    step_ups: list[StepUpUse] = []
+    q_limits_imputed: list[QLimitImputation] = []
+    tap_side_corrected: list[str] = []
 
 
 class StudyCase(Frozen):
@@ -323,7 +428,7 @@ class BranchResult(Frozen):
     """Resultado por línea o transformador (FR-030)."""
 
     element_id: str
-    kind: Literal["line", "trafo2w", "trafo3w"]
+    kind: Literal["line", "trafo2w", "trafo3w", "elevador"]
     from_bus: str
     to_bus: str
     p_from_mw: float
@@ -337,6 +442,8 @@ class BranchResult(Frozen):
     overload: bool
     subarea_from: str | None = None
     subarea_to: str | None = None
+    tap_pos: float | None = None
+    """Posición del tap al final del flujo (spec 005); `None` sin cambiador."""
 
 
 class GeneratorResult(Frozen):
@@ -349,6 +456,10 @@ class GeneratorResult(Frozen):
     p_mw: float
     q_mvar: float
     slack_adjust_mw: float
+    vm_pu_setpoint: float | None = None
+    q_min_mvar: float | None = None
+    q_max_mvar: float | None = None
+    at_q_limit: bool = False
 
 
 class LimitInfo(Frozen):
@@ -370,6 +481,8 @@ class Violation(Frozen):
     deviation: float
     unit: Literal["pu", "%"]
     source: str
+    cause: OutOfRangeCause | None = None
+    """Causa probable de una tensión fuera de rango (FR-083); `None` en sobrecargas."""
 
 
 class ResultSummary(Frozen):
@@ -385,6 +498,11 @@ class ResultSummary(Frozen):
     warnings: list[str]
     violations: list[Violation] = []
     """Reporte de violaciones (FR-037); vacío en ejecuciones anteriores a la regla."""
+    n_switched_shunts: int = 0
+    n_tap_changes: int = 0
+    n_setpoints_changed: int = 0
+    n_gen_at_q_limit: int = 0
+    control_status: ControlStatus | None = None
 
 
 class RunResult(Frozen):
@@ -409,6 +527,8 @@ class Run(Frozen):
     trace: Trace
     diagnostics: Diagnostics | None = None
     result: RunResult | None = None
+    control: ControlReport | None = None
+    """Estado del control de tensión (spec 005); `None` en DC y en ejecuciones de la 0.7.x."""
     created_at: datetime
 
 
@@ -510,6 +630,8 @@ class N1Analysis(Frozen):
     voltage: list[VoltageRow]
     isolation: list[IsolationRow]
     unsolved: list[UnsolvedRow]
+    warnings: list[str] = []
+    """Advertencias del análisis; con el modelo controlado, la de S37 (spec 005, FR-086)."""
 
 
 class N1Job(Frozen):

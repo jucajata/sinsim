@@ -101,3 +101,14 @@ def test_three_winding_bases_follow_pandapower_min_pair_capacity():
     assert row.vkr_lv_percent == pytest.approx(100 / (50 * 1000) * 100)  # base min(150,50)
     assert (row.hv_bus, row.mv_bus, row.lv_bus) == ("S|230", "S|115", "S|34.5")
     assert row.tap_side == "hv"
+
+
+@pytest.mark.parametrize(("flag", "expected"), [(True, True), (False, False), (None, False)])
+def test_ltc_flag_maps_to_ltc(flag, expected):
+    t2, _ = trafos.parse_transformers([rec(ltcFlag=flag)], DECLARED)
+    assert bool(t2.ltc.iloc[0]) is expected
+
+
+def test_without_tap_changer_ltc_is_false():
+    t2, _ = trafos.parse_transformers([rec(step="-")], DECLARED)
+    assert bool(t2.ltc.iloc[0]) is False

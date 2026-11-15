@@ -2,6 +2,7 @@ import type { GeneratorAssumption, StudyCase } from "../../api/types";
 import { fmtMvar, fmtMw, fmtPct, fmtPu } from "../../lib/format";
 import { Collaborate } from "./Collaborate";
 import { Section } from "./Section";
+import { VoltageModelQuality } from "./VoltageModelQuality";
 
 interface Props {
   studyCase: StudyCase;
@@ -196,6 +197,7 @@ export function CaseQuality({ studyCase }: Props): JSX.Element {
           </tbody>
         </table>
       </Section>
+      <VoltageModelQuality quality={q} />
       <details className="section">
         <summary>Supuestos del caso</summary>
         <pre>{JSON.stringify(studyCase.assumptions, null, 2)}</pre>

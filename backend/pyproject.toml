@@ -1,6 +1,6 @@
 [project]
 name = "sinsim"
-version = "0.7.2"
+version = "0.8.0"
 description = "Flujo de potencia del SIN colombiano con pandapower, PARATEC y archivos públicos de XM"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
@@ -74,7 +74,7 @@ packages = ["sinsim"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["pandapower.*", "duckdb.*", "pyarrow.*", "pypower.*"]
+module = ["pandapower.*", "duckdb.*", "pyarrow.*", "pypower.*", "scipy.*"]
 ignore_missing_imports = true
 
 # --- Pruebas (constitución IV: cobertura mínima de domain/ y adapters/) -------

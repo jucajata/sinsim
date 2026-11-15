@@ -11,6 +11,7 @@ import time
 import urllib.request
 import uuid
 import webbrowser
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
@@ -128,6 +129,13 @@ def _print_case(case: StudyCase) -> None:
         f"Islas: {len(q.islands)} (energizada: {q.islands[0].n_buses if q.islands else 0} barras; "
         f"{lost:,.1f} MW de generación fuera)"
     )
+    if q.voltage_model == "controlado":
+        kinds = Counter(u.kind for u in q.step_ups)
+        typer.echo(
+            f"Elevadores: {kinds.get('curado', 0)} curados, {kinds.get('generico', 0)} genéricos, "
+            f"{kinds.get('mixto', 0)} mixtos | límites de Q imputados: {len(q.q_limits_imputed)} | "
+            f"lado del tap corregido: {len(q.tap_side_corrected)}"
+        )
     for issue in q.physical_issues[:5]:
         typer.echo(f"  validación física: {issue}")
     for w in case.warnings:
@@ -143,6 +151,7 @@ def _print_run(run: Run) -> None:
     )
     typer.echo(f"Solver: {t.solver.model_dump()} | caso: {t.case_id}")
     typer.echo(f"Estado: {run.status}")
+    _print_control(run)
     if run.result is None:
         d = run.diagnostics
         if d is not None:
@@ -171,6 +180,35 @@ def _print_run(run: Run) -> None:
     for br in branches:
         flag = " [sobrecarga]" if br.overload else ""
         typer.echo(f"  {br.element_id}: {br.loading_percent:.1f} %{flag}")
+
+
+def _print_control(run: Run) -> None:
+    """Bloque «Control de tensión» (spec 005, contrato cli-export-voltage.md)."""
+    c = run.control
+    if run.flow_type != "ac" or c is None:
+        return
+    if c.status == "no_aplica":
+        typer.echo("Control de tensión: modelo simple (sin control)")
+        return
+    estado = (
+        f"cerrado en {c.iterations} flujos"
+        if c.status == "cerrado"
+        else f"sin cerrar tras {c.iterations} flujos"
+    )
+    typer.echo(f"Control de tensión (modelo controlado): {estado}, arranque {c.start}")
+    typer.echo(
+        f"  condensadores/reactores maniobrados: {len(c.switched_shunts)} · taps movidos: "
+        f"{len(c.tap_changes)} · consignas ajustadas: {len(c.setpoints)}"
+    )
+    typer.echo(
+        f"  generadores en límite de Q: {len(c.generators_at_q_limit)} · equipos bloqueados: "
+        f"{len(c.blocked)}"
+    )
+    if run.result is not None:
+        n = run.result.summary.n_voltage_violations
+        typer.echo(f"  barras fuera de rango: {n} (ver violaciones)")
+    if c.status == "sin_cerrar" and c.still_changing:
+        typer.echo(f"  siguen cambiando: {', '.join(c.still_changing[:10])}")
 
 
 @app.command()

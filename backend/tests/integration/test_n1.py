@@ -78,6 +78,9 @@ def test_enumerate_outages_covers_lines_trafos_gens_and_compensators(base):
 def test_worker_base_flow_matches_saved_run(base):
     """R9: el flujo base de cada proceso coincide con la ejecución guardada."""
     cfg, _, run, net_json = base
+    # Spec 005 (FR-086): el worker parte del estado de control de la ejecución base.
+    net_json, warnings = n1.with_control_state(run, net_json)
+    assert warnings == [n1.N1_CONTROL_WARNING]
     worker = n1.init_worker(net_json, solver_settings(cfg).model_dump())
     assert run.result is not None
     saved_vm = {b.bus_id: b.vm_pu for b in run.result.buses}

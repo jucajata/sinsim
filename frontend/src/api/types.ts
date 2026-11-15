@@ -126,6 +126,89 @@ export interface QualityReport {
   /** Barras del modelo sin coordenadas en PARATEC (FR-035); ausente en casos anteriores. */
   buses_without_coordinates?: string[];
   balance: Balance;
+  /** Modelo de tensión (spec 005); ausente en casos anteriores, que son «simple». */
+  voltage_model?: VoltageModel;
+  step_ups?: StepUpUse[];
+  q_limits_imputed?: QLimitImputation[];
+  tap_side_corrected?: string[];
+}
+
+// --- Modelo de tensión (spec 005, data-model §1, §4, §5) ---------------------------
+
+export type VoltageModel = "controlado" | "simple";
+export type ControlStage = "reactor" | "condensador" | "tap" | "consigna";
+export type ControlStatus = "cerrado" | "sin_cerrar" | "no_aplica";
+export type OutOfRangeCause =
+  | "extremo_radial"
+  | "generacion_en_limite"
+  | "control_sin_cerrar"
+  | "equipo_bloqueado"
+  | "sin_causa_identificada";
+
+export interface StepUpUse {
+  gen_id: string;
+  kind: "curado" | "generico" | "mixto";
+  trafo_ids: string[];
+  sn_mva: number;
+  vk_percent: number;
+  vn_lv_kv: number;
+  units_online: number;
+}
+
+export interface QLimitImputation {
+  gen_id: string;
+  q_min_mvar: number;
+  q_max_mvar: number;
+  method: "factor_potencia" | "factor_potencia_por_defecto";
+  cos_phi: number | null;
+}
+
+export interface ShuntState {
+  shunt_id: string;
+  kind: "reactor" | "capacitor";
+  in_service: boolean;
+  bus: string;
+  vm_pu_trigger: number;
+  stage: ControlStage;
+}
+
+export interface TapState {
+  trafo_id: string;
+  tap_pos: number;
+  tap_neutral: number;
+  tap_min: number;
+  tap_max: number;
+  at_limit: boolean;
+}
+
+export interface SetpointState {
+  gen_id: string;
+  vm_pu: number;
+  delta_pu: number;
+}
+
+export interface QLimitHit {
+  gen_id: string;
+  q_mvar: number;
+  limit: "min" | "max";
+}
+
+export interface BlockedDevice {
+  stage: ControlStage;
+  element_id: string;
+  reason: "impide_converger" | "oscila";
+}
+
+export interface ControlReport {
+  status: ControlStatus;
+  iterations: number;
+  start: "consigna_inicial" | "consigna_maxima" | "arranque_plano" | null;
+  switched_shunts: ShuntState[];
+  tap_changes: TapState[];
+  setpoints: SetpointState[];
+  generators_at_q_limit: QLimitHit[];
+  blocked: BlockedDevice[];
+  still_changing: string[];
 }
 
 export interface CaseInputs {
@@ -192,7 +275,7 @@ export interface BusResult {
 
 export interface BranchResult {
   element_id: string;
-  kind: "line" | "trafo2w" | "trafo3w";
+  kind: "line" | "trafo2w" | "trafo3w" | "elevador";
   from_bus: string;
   to_bus: string;
   p_from_mw: number;
@@ -206,6 +289,8 @@ export interface BranchResult {
   overload: boolean;
   subarea_from?: string | null;
   subarea_to?: string | null;
+  /** Posición del tap al final del flujo (spec 005). */
+  tap_pos?: number | null;
 }
 
 export interface GeneratorResult {
@@ -216,6 +301,11 @@ export interface GeneratorResult {
   p_mw: number;
   q_mvar: number;
   slack_adjust_mw: number;
+  /** Spec 005; ausentes en ejecuciones anteriores. */
+  vm_pu_setpoint?: number | null;
+  q_min_mvar?: number | null;
+  q_max_mvar?: number | null;
+  at_q_limit?: boolean;
 }
 
 export interface LimitInfo {
@@ -235,6 +325,12 @@ export interface ResultSummary {
   warnings: string[];
   /** Reporte de violaciones (FR-037); ausente en ejecuciones anteriores. */
   violations?: Violation[];
+  /** Spec 005; ausentes en ejecuciones anteriores. */
+  n_switched_shunts?: number;
+  n_tap_changes?: number;
+  n_setpoints_changed?: number;
+  n_gen_at_q_limit?: number;
+  control_status?: ControlStatus | null;
 }
 
 /** Violación de límite en el resultado (FR-037). */
@@ -247,6 +343,8 @@ export interface Violation {
   deviation: number;
   unit: "pu" | "%";
   source: string;
+  /** Causa probable de una tensión fuera de rango (spec 005, FR-083). */
+  cause?: OutOfRangeCause | null;
 }
 
 export interface RunResult {
@@ -267,6 +365,8 @@ export interface Run {
   trace: Trace;
   diagnostics: Diagnostics | null;
   result: RunResult | null;
+  /** Estado del control de tensión (spec 005); null en DC y ausente en ejecuciones anteriores. */
+  control?: ControlReport | null;
   created_at: string;
 }
 

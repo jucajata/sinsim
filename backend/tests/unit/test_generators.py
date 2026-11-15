@@ -1,3 +1,5 @@
+import pytest
+
 from sinsim.adapters.sources_to_pandapower import generators
 
 DECLARED = {"GUATAPE": (220.0, 110.0), "SAN ANTONIO (BOYACA)": (115.0,)}
@@ -81,3 +83,10 @@ def test_renewable_plants_become_one_unit_per_plant():
     assert df.unit.tolist() == df.plant.tolist() == ["ALMA II", "CARRETO"]
     assert df.p_max_mw.tolist() == [9.8, 9.1]
     assert df.q_gen_mvar.tolist() == [3.43, 3.0]
+
+
+def test_q_max_mvar_known_value():
+    from sinsim.adapters.sources_to_pandapower.generators import q_max_mvar
+
+    assert q_max_mvar(90.0, 0.9) == pytest.approx(43.589, abs=1e-3)
+    assert q_max_mvar(50.0, 1.0) == pytest.approx(0.0)

@@ -1,0 +1,137 @@
+# Cambios de esta feature sobre specs/001-flujo-potencia-despacho/contracts/openapi.yaml.
+# No hay endpoints nuevos: cambian los esquemas que devuelven GET/POST de casos y ejecuciones.
+# Los campos nuevos son opcionales, porque casos y ejecuciones de la 0.7.x no los traen.
+openapi: 3.1.0
+info:
+  title: sinsim — modelo de tensión (delta 005)
+  version: 0.8.0
+paths: {}
+components:
+  schemas:
+    QualityReport:
+      description: Se agregan campos al QualityReport de la spec 001.
+      properties:
+        voltage_model:
+          type: string
+          enum: [controlado, simple]
+        step_ups:
+          type: array
+          items: {$ref: '#/components/schemas/StepUpUse'}
+        q_limits_imputed:
+          type: array
+          items: {$ref: '#/components/schemas/QLimitImputation'}
+        tap_side_corrected:
+          type: array
+          items: {type: string}
+    StepUpUse:
+      type: object
+      required: [gen_id, kind, trafo_ids, sn_mva, vk_percent, vn_lv_kv, units_online]
+      properties:
+        gen_id: {type: string}
+        kind: {type: string, enum: [curado, generico, mixto]}
+        trafo_ids: {type: array, items: {type: string}}
+        sn_mva: {type: number}
+        vk_percent: {type: number}
+        vn_lv_kv: {type: number}
+        units_online: {type: integer}
+    QLimitImputation:
+      type: object
+      required: [gen_id, q_min_mvar, q_max_mvar, method]
+      properties:
+        gen_id: {type: string}
+        q_min_mvar: {type: number}
+        q_max_mvar: {type: number}
+        method: {type: string, enum: [factor_potencia, factor_potencia_por_defecto]}
+        cos_phi: {type: [number, 'null']}
+    Run:
+      description: Se agrega `control` al Run de la spec 001.
+      properties:
+        control:
+          oneOf:
+            - {$ref: '#/components/schemas/ControlReport'}
+            - {type: 'null'}
+    ControlReport:
+      type: object
+      required: [status, iterations, start, switched_shunts, tap_changes, setpoints,
+                 generators_at_q_limit, blocked, still_changing]
+      properties:
+        status: {type: string, enum: [cerrado, sin_cerrar, no_aplica]}
+        iterations: {type: integer}
+        start: {type: string, enum: [consigna_inicial, consigna_maxima, arranque_plano]}
+        switched_shunts:
+          type: array
+          items:
+            type: object
+            required: [shunt_id, kind, in_service, bus, vm_pu_trigger]
+            properties:
+              shunt_id: {type: string}
+              kind: {type: string, enum: [reactor, condensador]}
+              in_service: {type: boolean}
+              bus: {type: string}
+              vm_pu_trigger: {type: number}
+        tap_changes:
+          type: array
+          items:
+            type: object
+            required: [trafo_id, tap_pos, tap_neutral, tap_min, tap_max, at_limit]
+            properties:
+              trafo_id: {type: string}
+              tap_pos: {type: number}
+              tap_neutral: {type: number}
+              tap_min: {type: number}
+              tap_max: {type: number}
+              at_limit: {type: boolean}
+        setpoints:
+          type: array
+          items:
+            type: object
+            required: [gen_id, vm_pu, delta_pu]
+            properties:
+              gen_id: {type: string}
+              vm_pu: {type: number}
+              delta_pu: {type: number}
+        generators_at_q_limit:
+          type: array
+          items:
+            type: object
+            required: [gen_id, q_mvar, limit]
+            properties:
+              gen_id: {type: string}
+              q_mvar: {type: number}
+              limit: {type: string, enum: [min, max]}
+        blocked:
+          type: array
+          items:
+            type: object
+            required: [stage, element_id, reason]
+            properties:
+              stage: {type: string, enum: [reactor, condensador, tap, consigna]}
+              element_id: {type: string}
+              reason: {type: string, enum: [impide_converger, oscila]}
+        still_changing: {type: array, items: {type: string}}
+    GeneratorResult:
+      description: Se agregan campos al GeneratorResult de la spec 001.
+      properties:
+        vm_pu_setpoint: {type: [number, 'null']}
+        q_min_mvar: {type: [number, 'null']}
+        q_max_mvar: {type: [number, 'null']}
+        at_q_limit: {type: boolean}
+    BranchResult:
+      description: Se agrega tap_pos; los elevadores del flujo usan trafo_id «elev:<gen_id>».
+      properties:
+        tap_pos: {type: [number, 'null']}
+    Violation:
+      description: Se agrega la causa probable a las violaciones de tensión (FR-083).
+      properties:
+        cause:
+          type: [string, 'null']
+          enum: [extremo_radial, generacion_en_limite, control_sin_cerrar, equipo_bloqueado,
+                 sin_causa_identificada, null]
+    ResultSummary:
+      description: Se agregan contadores del control al ResultSummary de la spec 001.
+      properties:
+        n_switched_shunts: {type: integer}
+        n_tap_changes: {type: integer}
+        n_setpoints_changed: {type: integer}
+        n_gen_at_q_limit: {type: integer}
+        control_status: {type: string, enum: [cerrado, sin_cerrar, no_aplica]}

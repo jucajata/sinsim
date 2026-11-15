@@ -26,8 +26,20 @@ CSV_FILES = (
     "transformadores.csv",
     "generadores.csv",
     "violaciones.csv",
+    "control.csv",
 )
 METADATA_FILE = "metadatos.json"
+CONTROL_FIELDS = (
+    "etapa",
+    "elemento",
+    "estado_final",
+    "valor_inicial",
+    "valor_final",
+    "barra",
+    "vm_pu_disparo",
+    "bloqueado",
+    "motivo",
+)
 
 
 def _csv(rows: Sequence[BaseModel], extra: dict[str, Any] | None = None) -> bytes:
@@ -62,13 +74,73 @@ def _trafos_csv(rows: Iterable[BaseModel]) -> bytes:
     writer.writeheader()
     for row in items:
         data = row.model_dump()
-        data["tipo"] = "3w" if data.get("kind") == "trafo3w" else "2w"
+        kind = data.get("kind")
+        data["tipo"] = "3w" if kind == "trafo3w" else "elevador" if kind == "elevador" else "2w"
         writer.writerow(
             {
                 k: (repr(v) if isinstance(v, float) else ("" if v is None else v))
                 for k, v in data.items()
             }
         )
+    return buf.getvalue().encode("utf-8")
+
+
+def control_csv(run: Run) -> bytes:
+    """`control.csv` (spec 005): una fila por acción final del control; si no hay, el encabezado."""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=CONTROL_FIELDS, lineterminator="\n")
+    writer.writeheader()
+    c = run.control
+    if c is not None and c.status != "no_aplica":
+        blocked = {b.element_id: b.reason for b in c.blocked}
+
+        def row(**kw: Any) -> None:
+            kw.setdefault("bloqueado", kw["elemento"] in blocked)
+            kw.setdefault("motivo", blocked.get(kw["elemento"], ""))
+            writer.writerow({k: (repr(v) if isinstance(v, float) else v) for k, v in kw.items()})
+
+        for sh in c.switched_shunts:
+            row(
+                etapa=sh.stage,
+                elemento=sh.shunt_id,
+                estado_final="en servicio" if sh.in_service else "fuera de servicio",
+                valor_inicial="en servicio",
+                valor_final="en servicio" if sh.in_service else "fuera de servicio",
+                barra=sh.bus,
+                vm_pu_disparo=sh.vm_pu_trigger,
+            )
+        for t in c.tap_changes:
+            row(
+                etapa="tap",
+                elemento=t.trafo_id,
+                estado_final="en el límite" if t.at_limit else "movido",
+                valor_inicial=t.tap_neutral,
+                valor_final=t.tap_pos,
+                barra="",
+                vm_pu_disparo="",
+            )
+        for sp in c.setpoints:
+            row(
+                etapa="consigna",
+                elemento=sp.gen_id,
+                estado_final="ajustada",
+                valor_inicial=1.0,
+                valor_final=sp.vm_pu,
+                barra="",
+                vm_pu_disparo="",
+            )
+        listed = {s.shunt_id for s in c.switched_shunts} | {t.trafo_id for t in c.tap_changes}
+        for b in c.blocked:
+            if b.element_id not in listed:
+                row(
+                    etapa=b.stage,
+                    elemento=b.element_id,
+                    estado_final="bloqueado",
+                    valor_inicial="",
+                    valor_final="",
+                    barra="",
+                    vm_pu_disparo="",
+                )
     return buf.getvalue().encode("utf-8")
 
 
@@ -92,7 +164,16 @@ def metadata(case: StudyCase, run: Run, attribution: str) -> dict[str, Any]:
             "not_modeled": len(q.not_modeled),
             "islands": len(q.islands),
             "physical_issues": len(q.physical_issues),
+            "step_ups_curated": sum(1 for u in q.step_ups if u.kind == "curado"),
+            "step_ups_generic": sum(1 for u in q.step_ups if u.kind == "generico"),
+            "step_ups_mixed": sum(1 for u in q.step_ups if u.kind == "mixto"),
+            "q_limits_imputed": len(q.q_limits_imputed),
+            "tap_side_corrected": len(q.tap_side_corrected),
         },
+        "voltage_model": q.voltage_model,
+        "control_status": run.control.status if run.control else None,
+        "control_iterations": run.control.iterations if run.control else None,
+        "control_start": run.control.start if run.control else None,
         "assumptions": case.assumptions,
         "limits": [lim.model_dump(mode="json") for lim in result.summary.limits] if result else [],
         "warnings": list(result.summary.warnings) if result else list(case.warnings),
@@ -119,8 +200,9 @@ def export_files(case: StudyCase, run: Run, attribution: str) -> dict[str, bytes
     files["violaciones.csv"] = (
         _csv(r.summary.violations)
         if r.summary.violations
-        else (b"kind,element,subarea,value,limit,deviation,unit,source\n")
+        else (b"kind,element,subarea,value,limit,deviation,unit,source,cause\n")
     )
+    files["control.csv"] = control_csv(run)
     return files
 
 

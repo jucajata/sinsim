@@ -4,6 +4,7 @@ import type { Run } from "../../api/types";
 import { fmtMw, fmtNum } from "../../lib/format";
 import { BranchTable } from "./BranchTable";
 import { BusTable } from "./BusTable";
+import { ControlTable } from "./ControlTable";
 import { GenTable } from "./GenTable";
 
 type Tab = "buses" | "lines" | "trafos" | "generators";
@@ -163,7 +164,16 @@ export function ResultsTables({ run }: Props): JSX.Element {
           testId="n-voltage-violations"
         />
         <Kpi label="Cargabilidad" value={`${s.n_overloads} sobrecargas`} alert={s.n_overloads > 0} testId="n-overloads" />
+        {run.control && run.control.status !== "no_aplica" && (
+          <>
+            <Kpi label="Maniobras" value={`${s.n_switched_shunts ?? 0} condensadores/reactores`} testId="n-switched-shunts" />
+            <Kpi label="Taps" value={`${s.n_tap_changes ?? 0} movidos`} testId="n-tap-changes" />
+            <Kpi label="Consignas" value={`${s.n_setpoints_changed ?? 0} ajustadas`} testId="n-setpoints" />
+            <Kpi label="En límite de Q" value={`${s.n_gen_at_q_limit ?? 0} generadores`} testId="n-gen-at-q-limit" />
+          </>
+        )}
       </div>
+      {run.control && <ControlTable control={run.control} />}
       <details className="section">
         <summary>Límites aplicados (con fuente)</summary>
         <ul>

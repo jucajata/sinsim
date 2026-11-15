@@ -77,3 +77,35 @@ def test_svc_statcom_modeled_but_sssc_not():
     )
     assert df.iloc[1].reason == "compensación serie (SSSC)"
     assert df.iloc[2].missing_params == ["bus"]
+
+
+def _reactor(flag):
+    rec = {
+        "elementName": "ALTAMIRA REACTOR 25 MVAR",
+        "subStation": "ALTAMIRA",
+        "nominalCapacity": 25,
+        "nomU": 230,
+        "compensatorType": "Derivación",
+        "elementState": "Operación",
+    }
+    if flag is not None:
+        rec["isManeuverable"] = flag
+    return rec
+
+
+def test_reactor_maneuverable_from_paratec_flag():
+    df = shunts.parse_shunts([_reactor(1), _reactor(0), _reactor(None)], [], DECLARED)
+    assert df.maneuverable.tolist() == [True, False, False]
+
+
+def test_capacitors_are_maneuverable():
+    cap = {
+        "elementName": "CHINU CONDENSADOR 5 MVAR",
+        "subStation": "CHINU",
+        "ratedCapacity": 5,
+        "ratedVoltage": "110",
+        "compensationType": "Derivación",
+        "elementState": "Operación",
+    }
+    df = shunts.parse_shunts([], [cap], DECLARED)
+    assert df.maneuverable.tolist() == [True]

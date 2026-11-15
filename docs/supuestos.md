@@ -16,8 +16,8 @@ Todos los valores configurables están en `config/defaults.toml`, cada uno con s
 | S2 | Elementos por debajo de 57,5 kV | Se trasladan a la barra de frontera STR/SDL | Clarificación 2 (opción B), usuario | 2026-10-19 |
 | S3 | Demanda por barra | `PRON_BARRA`: P = `Ener.Act.` + `Perd.PSTR`, Q = `Ener.Reac` | Clarificación 3 y 4 (opción A), usuario | 2026-10-19 |
 | S4 | Referencia (slack) | Distribuida ∝ P programada; ángulo de referencia en `SAN CARLOS\|230` | Clarificación 5 (opción C) y FR-015 | 2026-10-19 / 2026-10-20 |
-| S5 | Consigna de tensión de generadores | 1,0 pu | Decisión D-2, usuario | 2026-10-20 |
-| S6 | Posición de taps | Paso neutro (`normalStep`) | Decisión D-2, usuario | 2026-10-20 |
+| S5 | Consigna de tensión de generadores | 1,0 pu en la barra de alta (solo modelo «simple»; ver S39) | Decisión D-2, usuario | 2026-10-20 |
+| S6 | Posición de taps | Paso neutro (`normalStep`); en el modelo «controlado» solo para los transformadores sin cambiador bajo carga | Decisión D-2, usuario | 2026-10-20 |
 | S7 | Corriente de magnetización | `i0 = 0 %` | Decisión D-2, usuario | 2026-10-20 |
 | S8 | Impedancias de transformadores | Tal como las espera pandapower, sin conversión | Usuario | 2026-10-20 |
 | S9 | Corriente nominal de líneas | 100 % de cargabilidad = `ratedCurrent` | Decisión D-4, usuario | 2026-10-20 |
@@ -43,6 +43,14 @@ Todos los valores configurables están en `config/defaults.toml`, cada uno con s
 | S29 | Enlaces internacionales en el cortocircuito | No aportan corriente | Usuario | 2026-10-25 |
 | S30 | Plantas solares y eólicas | k = 1,0 veces la corriente nominal | IEC 60909-0 §6.9 | 2026-10-25 |
 | S31 | Unidades sin elevador casado | Entran en la barra de alta sin la reactancia del elevador | Usuario | 2026-10-25 |
+| S32 | Límites de Q no publicados | Q máx = Σ P máx · tan(arccos cos φ); Q mín = −0,5 · Q máx; cos φ = 0,9 si falta | Usuario (spec 005) | 2026-11-13 |
+| S33 | Plantas no despachadas sin límites de Q | Siguen regulando tensión con límites de S32 | Usuario (spec 005) | 2026-11-13 |
+| S34 | Unidades en línea de un recurso | El menor número, de mayor a menor potencia, que cubre la P programada | Usuario (spec 005) | 2026-11-13 |
+| S35 | Elevador genérico | Mediana de los elevadores curados del snapshot por rango de potencia | Usuario (spec 005) | 2026-11-13 |
+| S36 | Bandas del control | Condensador 0,97/1,03; reactor 1,03 (500 kV: 1,02)/0,97; taps 0,98–1,02 pu | Usuario (spec 005) | 2026-11-13 |
+| S37 | Control en el N-1 | Equipos en el estado del caso base; sin acción del operador | Usuario (spec 005) | 2026-11-13 |
+| S38 | Transformadores de distribución | No se modelan; la Q de `PRON_BARRA` ya los incluye | Agente (propuesto, spec 005) | 2026-11-13 |
+| S39 | Consigna de tensión del modelo controlado | 1,02 pu en la terminal; el control la ajusta en pasos de 0,01 dentro de 0,95–1,05 | Usuario (spec 005, opción C; 1,02 desde el 2026-11-14) | 2026-11-14 |
 
 ## Detalle
 
@@ -325,7 +333,84 @@ barra, despreciando la reactancia del elevador: sobreestima la corriente cerca d
 queda listada en `generators_without_step_up` para curar la tabla. Origen: decisión del usuario,
 2026-10-25.
 
+### S32. Límites de reactiva no publicados (spec 005, FR-076)
+
+Cuando PARATEC no publica los límites de Q de todas las unidades de un recurso, el modelo
+«controlado» los imputa con las unidades en línea (S34): Q máx = Σ P máx · tan(arccos cos φ) con
+el factor de potencia nominal publicado, o 0,9 si falta, y Q mín = −0,5 · Q máx, del orden del
+límite de subexcitación de una máquina síncrona. La conversión vive en
+`adapters/sources_to_pandapower/generators.q_max_mvar` (constitución III.1). Cada imputación
+queda en `quality.q_limits_imputed` con su método. Origen: aprobado por el usuario el
+2026-11-13. En el modelo «simple», esos generadores siguen con Q libre (S5).
+
+### S33. Plantas no despachadas centralmente sin límites de Q
+
+Siguen regulando tensión con los límites de S32. Dejarlas con reactiva nula quitaba el único
+soporte de tensión de zonas como Caño Limón (spec 005, research R5). Origen: aprobado por el
+usuario el 2026-11-13.
+
+### S34. Unidades en línea
+
+El despacho es por recurso, no por unidad. Las unidades en línea son el menor número, de mayor a
+menor potencia máxima, cuya suma cubre la P programada. Definen el elevador equivalente y los
+límites imputados. Origen: aprobado por el usuario el 2026-11-13.
+
+### S35. Elevador genérico (FR-078)
+
+Un recurso despachado centralmente sin elevador curado en `elevadores.csv` entra detrás de un
+elevador genérico con:
+- la potencia de las unidades en línea entre su factor de potencia;
+- la impedancia mediana de los elevadores curados del snapshot en su rango (< 50, 50–150 y
+  > 150 MVA);
+- la tensión de baja más frecuente entre ellos.
+
+Queda listado como «genérico» para curarlo. Origen: aprobado por el usuario el 2026-11-13.
+
+### S36. Bandas del control de tensión (FR-080, FR-081)
+
+- **Condensadores:** entran si la tensión de su barra baja de 0,97 pu y salen si supera 1,03 pu.
+- **Reactores maniobrables** (`isManeuverable`, salvo los de línea): entran si supera 1,03 pu, o
+  1,02 pu en 500 kV, y salen si baja de 0,97 pu.
+- **Transformadores con cambiador bajo carga** (`ltcFlag`): llevan su lado de baja a
+  0,98–1,02 pu.
+
+La regulación fija los rangos admisibles y el orden de las acciones (RUR, art. 7.1.5.5.8.1), no
+estas bandas. Origen: aprobado por el usuario el 2026-11-13.
+
+### S37. Control de tensión en el N-1 (FR-086)
+
+Cada contingencia parte del estado de control del caso base (condensadores, reactores, taps y
+consignas) y no repite el control: representa la red antes de que el operador actúe. El análisis
+N-1 lo declara en sus advertencias. Origen: aprobado por el usuario el 2026-11-13.
+
+### S38. Transformadores de distribución
+
+No se modelan los transformadores entre la barra del STR y la carga. La reactiva de
+`PRON_BARRA` es la del nodo de demanda y ya incluye lo que consume la red aguas abajo (S3).
+Origen: propuesta del agente, 2026-11-13.
+
+### S39. Consigna de tensión del modelo controlado (FR-079)
+
+Cada generador regula la tensión de su terminal, detrás de su elevador, desde 1,02 pu. Como
+última acción del control, la consigna se ajusta en pasos de 0,01 pu dentro de 0,95–1,05 pu
+para los dos generadores más cercanos a una barra fuera de rango. Si el flujo no converge desde
+la consigna inicial, se arranca en 1,05 pu y luego plano (research R4). Las consignas reales salen del
+planeamiento operativo eléctrico del CND, que no es público. Origen: opción C, aprobada por el
+usuario el 2026-11-13. La consigna inicial era 1,0 pu; el usuario la cambió a 1,02 pu el
+2026-11-14, porque en la validación interna contra la referencia privada del periodo 20 la
+mediana del error de tensión pasó de −0,037 pu (1,0) a −0,016 pu (1,02), mejor que el modelo
+simple (−0,020 pu).
+
 ## Lo que NO es un supuesto sino una limitación conocida
+
+- Con el modelo de tensión controlado, el periodo 21 del snapshot incluido (pico del
+  2026-10-20) no converge. La red del modelo queda más allá del punto de colapso de tensión en
+  Mompox–Magangué: cualquier consumo reactivo adicional, como el de los elevadores, la saca de la
+  región con solución. Apunta a datos del área (demanda, compensación o topología) y se
+  investiga aparte (spec 005, research R13).
+- Algunas barras quedan fuera de rango por equipos que PARATEC no publica dentro del alcance,
+  como el SVC y los condensadores de 34,5 kV de Caño Limón, o por alimentaciones radiales largas,
+  como las de Chocó. Cada una se lista con su causa probable.
 
 - La tabla `recursos_despacho.csv` del snapshot incluido es una propuesta heurística **sin curar**
   (tarea T064). `nodos_demanda.csv` quedó curada el 2026-10-31 en 528 de sus 543 filas (la

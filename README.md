@@ -164,9 +164,40 @@ revisar, y `sinsim equivalencias revisar-elevadores` las lista.
 6. Si el flujo no converge, el resultado es `no_convergio` con diagnóstico; nunca se presentan
    tensiones o flujos como válidos.
 
-Los supuestos del modelo (consigna de tensión 1,0 pu, taps en posición neutra, `i0 = 0`,
-SVC/STATCOM como fuentes de reactiva) se muestran en cada caso y en cada exportación. Los
-límites de tensión y cargabilidad están en `config/defaults.toml`, cada uno con su fuente.
+Los supuestos del modelo (`i0 = 0`, SVC/STATCOM como fuentes de reactiva y los del modelo de
+tensión de abajo) se muestran en cada caso y en cada exportación. Los límites de tensión y
+cargabilidad están en `config/defaults.toml`, cada uno con su fuente.
+
+## Modelo de tensión
+
+Desde la 0.8.0, el flujo AC usa por defecto el modelo de tensión **controlado** (spec 005).
+
+1. **Al construir el caso:**
+   - cada planta despachada entra detrás de su transformador elevador, el curado de
+     `elevadores.csv` o uno genérico si falta;
+   - todo generador tiene límites de reactiva, publicados o imputados por factor de potencia;
+   - se marcan los transformadores con cambiador bajo carga y los reactores maniobrables que
+     publica PARATEC.
+2. **Al correr el flujo,** un control determinista hace lo que haría el operador, en el orden de
+   la RUR (art. 7.1.5.5.8.1):
+   - conecta o desconecta condensadores y reactores maniobrables según la tensión;
+   - mueve los taps;
+   - como último recurso, ajusta la consigna de los generadores dentro de 0,95–1,05 pu.
+3. **Al terminar,** el resultado lista qué se maniobró, los taps fuera de neutro, las consignas
+   ajustadas, los generadores en su límite de Q y la causa probable de cada barra fuera de rango.
+   Esa lista se exporta en `control.csv`.
+
+El N-1 parte del estado de control del caso base. Para volver al modelo de la 0.7.x (consigna
+1,0 pu en la barra de alta, taps en neutro, condensadores fijos, sin elevadores), pon
+`model = "simple"` en la sección `[voltage]` de `config/defaults.toml`.
+
+**Limitaciones conocidas:**
+- En el snapshot incluido, el periodo 21 (pico del 2026-10-20) no converge: la red del modelo
+  queda más allá del punto de colapso de tensión en Mompox–Magangué.
+- Algunas barras quedan fuera de rango por equipos que PARATEC no publica dentro del alcance,
+  como la compensación de 34,5 kV de Caño Limón.
+
+Los supuestos S32 a S39 están en [docs/supuestos.md](docs/supuestos.md).
 
 ## Estructura
 
