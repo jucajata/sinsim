@@ -249,7 +249,7 @@ OutOfRangeCause = Literal[
     "equipo_bloqueado",
     "sin_causa_identificada",
 ]
-BlockReason = Literal["impide_converger", "oscila"]
+BlockReason = Literal["impide_converger", "oscila", "sin_efecto"]
 
 
 class StepUpUse(Frozen):

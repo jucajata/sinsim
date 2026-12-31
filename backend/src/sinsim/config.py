@@ -190,6 +190,8 @@ class VoltageModelCfg(_Model):
     shunt_bands_source: str
     tap_band_pu: tuple[float, float]
     tap_band_source: str
+    tap_min_effect: float = Field(gt=0, lt=1)
+    tap_min_effect_source: str
     setpoint_start_pu: float = Field(gt=0, lt=2)
     setpoint_min_pu: float = Field(gt=0, lt=2)
     setpoint_max_pu: float = Field(gt=0, lt=2)

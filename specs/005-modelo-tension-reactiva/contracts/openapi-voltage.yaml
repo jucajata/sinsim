@@ -107,7 +107,7 @@ components:
             properties:
               stage: {type: string, enum: [reactor, condensador, tap, consigna]}
               element_id: {type: string}
-              reason: {type: string, enum: [impide_converger, oscila]}
+              reason: {type: string, enum: [impide_converger, oscila, sin_efecto]}
         still_changing: {type: array, items: {type: string}}
     GeneratorResult:
       description: Se agregan campos al GeneratorResult de la spec 001.

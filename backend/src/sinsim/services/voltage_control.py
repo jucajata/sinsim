@@ -71,6 +71,7 @@ def params_from(cfg: LoadedConfig) -> vrules.ControlParams:
         setpoint_max_pu=v.setpoint_max_pu,
         setpoint_step_pu=v.setpoint_step_pu,
         setpoint_gens_per_bus=v.setpoint_gens_per_bus,
+        tap_min_effect=v.tap_min_effect,
     )
 
 
@@ -112,6 +113,7 @@ class _State:
     shunt_prev: dict[str, bool] = field(default_factory=dict)
     shunt_trigger: dict[str, float] = field(default_factory=dict)
     tap_dir: dict[str, int] = field(default_factory=dict)
+    tap_last: dict[str, vrules.TapMove] = field(default_factory=dict)
     gen_dir: dict[str, int] = field(default_factory=dict)
 
     def block(self, devices: list[BlockedDevice]) -> None:
@@ -285,7 +287,12 @@ def run_controlled(
                 for i in ltc
             ]
             actions, blocks = vrules.tap_actions(
-                taps_in, vm_by_name, params, last_direction=st.tap_dir, blocked=blocked
+                taps_in,
+                vm_by_name,
+                params,
+                last_direction=st.tap_dir,
+                blocked=blocked,
+                last_move=st.tap_last,
             )
             st.block(blocks)
         # 4. Consignas, último recurso (FR-079).
@@ -324,7 +331,8 @@ def run_controlled(
         if not actions:
             status = "cerrado"
             break
-        # Aplicar la tanda.
+        # Aplicar la tanda. Solo los taps de esta tanda cuentan para la regla «sin efecto».
+        st.tap_last = {}
         for a in actions:
             if a.stage in ("reactor", "condensador"):
                 i = net.shunt.index[net.shunt.name.astype(str) == a.element_id][0]
@@ -336,6 +344,10 @@ def run_controlled(
                 old = float(net.trafo.at[i, "tap_pos"])
                 st.tap_dir[a.element_id] = 1 if float(a.value) > old else -1
                 net.trafo.at[i, "tap_pos"] = int(a.value)
+                if a.element_id not in st.blocked:
+                    st.tap_last[a.element_id] = vrules.TapMove(
+                        prev_pos=old, steps=abs(int(a.value) - int(old)), vm_before=a.vm_pu
+                    )
             else:
                 b = int(net.bus.index[names == a.element_id][0])
                 same = net.gen.index[

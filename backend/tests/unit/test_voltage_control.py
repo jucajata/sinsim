@@ -184,6 +184,35 @@ def test_tap_reversing_is_frozen():
     assert acts == [] and blocks[0].reason == "oscila"
 
 
+def test_tap_without_effect_is_reverted_and_blocked():
+    """El último movimiento (+2 pasos de 1,25 %) apenas cambió la baja: se revierte y se bloquea."""
+    last = {"t1": vc.TapMove(prev_pos=8, steps=2, vm_before=0.975)}
+    acts, blocks = vc.tap_actions(
+        [_tap(step=-1.25)],
+        {"L": 0.976},
+        P,
+        last_direction={"t1": +1},
+        blocked=set(),
+        last_move=last,
+    )
+    assert [(a.element_id, a.value) for a in acts] == [("t1", 8)]
+    assert [(b.element_id, b.reason) for b in blocks] == [("t1", "sin_efecto")]
+
+
+def test_tap_with_effect_keeps_moving():
+    # 2 pasos de 1,25 % esperaban 0,025; cambió 0,010 (40 % > 25 %): sigue hacia la banda.
+    last = {"t1": vc.TapMove(prev_pos=8, steps=2, vm_before=0.955)}
+    acts, blocks = vc.tap_actions(
+        [_tap(step=-1.25)],
+        {"L": 0.965},
+        P,
+        last_direction={"t1": +1},
+        blocked=set(),
+        last_move=last,
+    )
+    assert blocks == [] and acts[0].value > 10
+
+
 def test_tap_in_band_or_without_voltage_does_nothing():
     for v in (1.0, math.nan):
         acts, _ = vc.tap_actions([_tap()], {"L": v}, P, last_direction={}, blocked=set())

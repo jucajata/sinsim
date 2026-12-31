@@ -42,6 +42,7 @@ class ControlParams:
     setpoint_max_pu: float
     setpoint_step_pu: float
     setpoint_gens_per_bus: int
+    tap_min_effect: float = 0.25
 
 
 EHV_KV = 300.0
@@ -232,6 +233,15 @@ class TapInput:
     tap_step_percent: float
 
 
+@dataclass(frozen=True)
+class TapMove:
+    """Último movimiento de un tap: posición previa, pasos y tensión regulada antes de moverlo."""
+
+    prev_pos: float
+    steps: int
+    vm_before: float
+
+
 def tap_actions(
     trafos: Sequence[TapInput],
     vm_pu: Mapping[str, float],
@@ -239,6 +249,7 @@ def tap_actions(
     *,
     last_direction: Mapping[str, int],
     blocked: set[str],
+    last_move: Mapping[str, TapMove] | None = None,
 ) -> tuple[list[Action], list[BlockedDevice]]:
     """Movimientos de taps de una iteración (FR-081, S36, research R3).
 
@@ -246,6 +257,11 @@ def tap_actions(
     recortados a su rango. Con el tap en el lado de alta y paso positivo, subir la posición baja
     la tensión de baja; con el tap en el lado de baja, la sube; un paso negativo invierte el
     sentido. Un tap que tendría que invertir su último movimiento se bloquea por oscilación.
+
+    Un tap cuyo último movimiento (`last_move`, solo los de la tanda anterior) cambió la tensión
+    regulada menos de `tap_min_effect` veces lo esperado (pasos × paso) vuelve a su posición previa
+    y se bloquea «sin efecto»: la barra la sostiene otra fuente y seguir moviéndolo solo
+    empeora el otro lado (decisión del usuario del 2026-11-14, periodo 8).
 
     Returns:
         `(acciones, bloqueos nuevos)`.
@@ -260,6 +276,23 @@ def tap_actions(
         if not _ok(v):
             continue
         assert v is not None
+        move = (last_move or {}).get(t.trafo_id)
+        if move is not None:
+            expected = move.steps * abs(t.tap_step_percent) / 100.0
+            if abs(v - move.vm_before) < params.tap_min_effect * expected:
+                actions.append(
+                    Action(
+                        stage="tap",
+                        element_id=t.trafo_id,
+                        value=move.prev_pos,
+                        bus=t.lv_bus,
+                        vm_pu=v,
+                    )
+                )
+                blocks.append(
+                    BlockedDevice(stage="tap", element_id=t.trafo_id, reason="sin_efecto")
+                )
+                continue
         if v > hi:
             want, dist = -1, v - hi
         elif v < lo:

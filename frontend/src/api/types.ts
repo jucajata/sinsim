@@ -196,7 +196,7 @@ export interface QLimitHit {
 export interface BlockedDevice {
   stage: ControlStage;
   element_id: string;
-  reason: "impide_converger" | "oscila";
+  reason: "impide_converger" | "oscila" | "sin_efecto";
 }
 
 export interface ControlReport {

@@ -81,7 +81,7 @@ nuevas no afectan nada.
 | `tap_changes` | list[`TapState`] | `trafo_id`, `tap_pos`, `tap_neutral`, `tap_min`, `tap_max`, `at_limit` |
 | `setpoints` | list[`SetpointState`] | `gen_id`, `vm_pu` (consigna final en la terminal), `delta_pu` respecto a 1,0 |
 | `generators_at_q_limit` | list[`QLimitHit`] | `gen_id`, `q_mvar`, `limit` (`min`/`max`) |
-| `blocked` | list[`BlockedDevice`] | `stage`, `element_id`, `reason` (`impide_converger`, `oscila`) |
+| `blocked` | list[`BlockedDevice`] | `stage`, `element_id`, `reason` (`impide_converger`, `oscila`, `sin_efecto`) |
 | `still_changing` | list[str] | Solo si `status = sin_cerrar` |
 
 `switched_shunts` lista solo los equipos cuyo estado final difiere del de PARATEC (en servicio).
@@ -123,7 +123,7 @@ guarda en el JSON de la ejecución (`runs/<run_id>.json`, campo `control`).
 | `capacitor_in_below_pu` / `capacitor_out_above_pu` | 0,97 / 1,03 | S36 (usuario) |
 | `reactor_in_above_pu` / `reactor_in_above_500_pu` / `reactor_out_below_pu` | 1,03 / 1,02 / 0,97 | S36 (usuario) |
 | `tap_band_pu` | [0,98, 1,02] | S36 (usuario) |
-| `setpoint_start_pu` / `setpoint_min_pu` / `setpoint_max_pu` / `setpoint_step_pu` | 1,02 / 0,95 / 1,05 / 0,01 | S39 (usuario; 1,02 desde el 2026-11-14) |
+| `setpoint_start_pu` / `setpoint_min_pu` / `setpoint_max_pu` / `setpoint_step_pu` | 1,0 / 0,95 / 1,05 / 0,01 | S39 (usuario) |
 | `setpoint_search_hops` / `setpoint_gens_per_bus` | 4 / 2 | Research R3 |
 | `max_iterations` | 40 | Research R3 |
 | `q_min_ratio` | −0,5 | S32 (usuario) |

@@ -111,7 +111,7 @@ resultado por el modelo de tensión.
   el usuario cure la tabla.
 - **FR-079** Consigna de tensión de los generadores (decisión del usuario, 2026-11-13, opción C).
   - Cada generador regula la tensión de su terminal, detrás de su elevador (FR-077, FR-078), y
-    parte de una consigna de 1,02 pu (S39).
+    parte de una consigna de 1,0 pu (S39).
   - Como última acción del control (FR-082), la consigna se ajusta en pasos fijos dentro de una
     banda de 0,95 a 1,05 pu en la terminal (S39). Solo se ajusta si las acciones anteriores
     (reactores, condensadores y taps) no bastaron para llevar a su rango las barras de alta
@@ -127,7 +127,11 @@ resultado por el modelo de tensión.
   (`ltcFlag`) mueven su tap, paso a paso y dentro del rango publicado, para llevar la tensión del
   lado regulado a una banda configurable (S36). Los demás quedan en la posición neutra (S6). Un
   transformador de dos devanados cuyo lado del cambiador viene publicado como «mv» se corrige al
-  lado que corresponde según sus tensiones, y la corrección queda en la calidad.
+  lado que corresponde según sus tensiones, y la corrección queda en la calidad. Un tap cuyo último
+  movimiento cambió la tensión regulada menos del 25 % de lo esperado (pasos × paso) vuelve a su
+  posición anterior y se bloquea «sin efecto», porque otra fuente sostiene esa barra y seguir
+  moviéndolo solo hunde el otro lado. El usuario lo decidió el 2026-11-14, por el periodo 8
+  (Suamox y Piedecuesta 230 kV).
 - **FR-082** Orden y cierre del control. El control actúa en el orden que fija la regulación para
   subir o bajar la tensión (RUR, art. 7.1.5.5.8.1): reactores, condensadores, taps y, al final,
   consignas de generación. Recorre los equipos en un orden fijo, tiene un número máximo de
@@ -275,9 +279,8 @@ resultado por el modelo de tensión.
   carga. La reactiva de `PRON_BARRA` (`Ener.Reac`) es la del nodo de demanda y ya incluye lo que
   consume la red aguas abajo (S3). Decisión del agente, 2026-11-13.
 - **S39 (aprobado por el usuario, 2026-11-13)** Consigna de tensión del modelo controlado.
-  - Arranca en 1,02 pu en la terminal del generador (el usuario cambió el 1,0 inicial por 1,02 el
-    2026-11-14, tras la validación interna: con 1,0 las tensiones salían peores que con el modelo
-    simple).
+  - Arranca en 1,0 pu en la terminal del generador. El 2026-11-14 se probó 1,02 pu y se descartó:
+    deja 15 de 23 periodos por encima del umbral de SC-027 por sobretensión (decisión del usuario).
   - El control la ajusta en pasos de 0,01 pu dentro de 0,95–1,05 pu, solo como último recurso y en
     el orden de la regulación (RUR, art. 7.1.5.5.8.1).
   - Las consignas reales salen del planeamiento operativo eléctrico del CND, que no es público.

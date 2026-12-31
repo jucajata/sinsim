@@ -164,13 +164,17 @@ shunt_bands_source = "Supuesto S36 aprobado por el usuario el 2026-11-13; sin no
 # Banda del lado regulado de los transformadores con cambiador bajo carga (S36).
 tap_band_pu = [0.98, 1.02]
 tap_band_source = "Supuesto S36 aprobado por el usuario el 2026-11-13"
-# Consigna de tensión en la terminal del generador (S39): arranca en 1,02 pu y, como última acción
+# Un tap cuyo último movimiento cambió la tensión regulada menos del 25 % de lo esperado
+# (pasos × paso) vuelve a su posición y se bloquea «sin efecto» (S36).
+tap_min_effect = 0.25
+tap_min_effect_source = "Decisión del usuario del 2026-11-14 (periodo 8: taps de Suamox y Piedecuesta que no movían la barra de 115 kV y hundían la de 230 kV)"
+# Consigna de tensión en la terminal del generador (S39): arranca en 1,0 pu y, como última acción
 # del control, se ajusta en pasos de 0,01 pu dentro de 0,95–1,05 pu.
-setpoint_start_pu = 1.02
+setpoint_start_pu = 1.0
 setpoint_min_pu = 0.95
 setpoint_max_pu = 1.05
 setpoint_step_pu = 0.01
-setpoint_source = "Supuesto S39 (opción C) aprobado por el usuario el 2026-11-13, consigna inicial de 1,02 pu elegida el 2026-11-14 tras la validación interna; las consignas reales salen del planeamiento operativo eléctrico del CND (RUR art. 7.1.5.5.8.1), que no es público"
+setpoint_source = "Supuesto S39 (opción C) aprobado por el usuario el 2026-11-13 (1,02 pu se probó y se descartó el 2026-11-14: deja 15 de 23 periodos por encima del 5 % de barras fuera de rango); las consignas reales salen del planeamiento operativo eléctrico del CND (RUR art. 7.1.5.5.8.1), que no es público"
 # Para cada barra fuera de rango se ajustan los 2 generadores más cercanos a 4 saltos o menos;
 # el control para tras 40 flujos.
 setpoint_search_hops = 4

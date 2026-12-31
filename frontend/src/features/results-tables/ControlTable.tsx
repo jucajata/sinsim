@@ -11,7 +11,11 @@ const START_LABEL = {
   consigna_maxima: "consigna máxima de la banda",
   arranque_plano: "arranque plano",
 } as const;
-const REASON_LABEL = { impide_converger: "impedía converger", oscila: "oscilaba" } as const;
+const REASON_LABEL = {
+  impide_converger: "impedía converger",
+  oscila: "oscilaba",
+  sin_efecto: "no movía su barra",
+} as const;
 
 /** Lo que hizo el control de tensión en esta ejecución (spec 005, HU-13, FR-084). */
 export function ControlTable({ control: c }: Props): JSX.Element {

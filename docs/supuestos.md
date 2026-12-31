@@ -50,7 +50,7 @@ Todos los valores configurables están en `config/defaults.toml`, cada uno con s
 | S36 | Bandas del control | Condensador 0,97/1,03; reactor 1,03 (500 kV: 1,02)/0,97; taps 0,98–1,02 pu | Usuario (spec 005) | 2026-11-13 |
 | S37 | Control en el N-1 | Equipos en el estado del caso base; sin acción del operador | Usuario (spec 005) | 2026-11-13 |
 | S38 | Transformadores de distribución | No se modelan; la Q de `PRON_BARRA` ya los incluye | Agente (propuesto, spec 005) | 2026-11-13 |
-| S39 | Consigna de tensión del modelo controlado | 1,02 pu en la terminal; el control la ajusta en pasos de 0,01 dentro de 0,95–1,05 | Usuario (spec 005, opción C; 1,02 desde el 2026-11-14) | 2026-11-14 |
+| S39 | Consigna de tensión del modelo controlado | 1,0 pu en la terminal; el control la ajusta en pasos de 0,01 dentro de 0,95–1,05 | Usuario (spec 005, opción C) | 2026-11-14 |
 
 ## Detalle
 
@@ -372,7 +372,8 @@ Queda listado como «genérico» para curarlo. Origen: aprobado por el usuario e
 - **Reactores maniobrables** (`isManeuverable`, salvo los de línea): entran si supera 1,03 pu, o
   1,02 pu en 500 kV, y salen si baja de 0,97 pu.
 - **Transformadores con cambiador bajo carga** (`ltcFlag`): llevan su lado de baja a
-  0,98–1,02 pu.
+  0,98–1,02 pu. Si un movimiento cambia la tensión de baja menos del 25 % de lo esperado, el tap
+  vuelve a su posición y se bloquea «sin efecto» (decisión del usuario, 2026-11-14).
 
 La regulación fija los rangos admisibles y el orden de las acciones (RUR, art. 7.1.5.5.8.1), no
 estas bandas. Origen: aprobado por el usuario el 2026-11-13.
@@ -391,15 +392,15 @@ Origen: propuesta del agente, 2026-11-13.
 
 ### S39. Consigna de tensión del modelo controlado (FR-079)
 
-Cada generador regula la tensión de su terminal, detrás de su elevador, desde 1,02 pu. Como
+Cada generador regula la tensión de su terminal, detrás de su elevador, desde 1,0 pu. Como
 última acción del control, la consigna se ajusta en pasos de 0,01 pu dentro de 0,95–1,05 pu
 para los dos generadores más cercanos a una barra fuera de rango. Si el flujo no converge desde
 la consigna inicial, se arranca en 1,05 pu y luego plano (research R4). Las consignas reales salen del
 planeamiento operativo eléctrico del CND, que no es público. Origen: opción C, aprobada por el
-usuario el 2026-11-13. La consigna inicial era 1,0 pu; el usuario la cambió a 1,02 pu el
-2026-11-14, porque en la validación interna contra la referencia privada del periodo 20 la
-mediana del error de tensión pasó de −0,037 pu (1,0) a −0,016 pu (1,02), mejor que el modelo
-simple (−0,020 pu).
+usuario el 2026-11-13. El 2026-11-14 se probó arrancar en 1,02 pu, que mejora la precisión
+del periodo 20 contra la referencia interna, pero deja 15 de los 23 periodos convergidos por
+encima del 5 % de barras fuera de rango (SC-027), casi todas por sobretensión, con el control sin
+cerrar. El usuario decidió volver a 1,0 pu.
 
 ## Lo que NO es un supuesto sino una limitación conocida
 

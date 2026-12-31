@@ -123,7 +123,7 @@ unos 10 s.
 ## Decisiones del usuario (2026-11-13)
 
 1. El modelo de reactiva va antes que la estabilidad dinámica.
-2. Consigna de tensión (FR-079, opción C): 1,02 pu en la terminal, ajustable como último recurso
+2. Consigna de tensión (FR-079, opción C): 1,0 pu en la terminal, ajustable como último recurso
    dentro de 0,95–1,05 pu (S39).
 3. Los datos de PowerFactory solo sirven de validación interna y nunca entran al repositorio.
 4. SC-027 exige al menos el 95 % de las barras en rango por periodo, con causa para cada barra
