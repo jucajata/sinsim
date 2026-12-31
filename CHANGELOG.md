@@ -28,6 +28,9 @@ resultado, usa el código de esa versión.
   de un elevador del flujo.
 - Los taps tienen efecto: pandapower 3.x ignoraba su posición sin `tap_changer_type`. En el
   modelo simple no cambia nada, porque los taps quedan en neutro.
+- Licencia: sinsim pasa de MIT a GPL-3.0-or-later (`LICENSE`, `pyproject.toml`, `package.json`,
+  README y Constitución 2.0.0), para poder usar bibliotecas GPL como ANDES en el análisis de
+  estabilidad. Las versiones hasta la 0.7.2 inclusive siguen disponibles bajo MIT.
 
 ### Añadido
 
