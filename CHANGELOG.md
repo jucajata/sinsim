@@ -20,7 +20,7 @@ resultado, usa el código de esa versión.
   - un control determinista de condensadores, reactores maniobrables, taps con cambiador bajo
     carga y consignas de generación, en el orden de la RUR (art. 7.1.5.5.8.1).
 
-  En el periodo 20 del 2026-10-20 quedan 27 de 591 barras fuera de rango (4,6 %), cada una con
+  En el periodo 20 del 2026-10-20 quedan 17 de 591 barras fuera de rango (2,9 %), cada una con
   su causa probable. Antes la mínima era 0,68 pu y 66 generadores sin límites de Q absorbían
   871 Mvar. **Cambian el `case_id` y los resultados de todos
   los casos.** El modelo de la 0.7.x sigue disponible con `[voltage] model = "simple"`.

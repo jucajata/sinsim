@@ -167,7 +167,8 @@ Prototipo sobre los 24 periodos del 2026-10-20, con R3, R4, R5 (variante que reg
 
 - **Medición** (2026-11-14, modelo controlado con taps efectivos):
   - **Periodo 20:** el control cierra en 30 iteraciones; 27 de 591 barras fuera de rango (4,6 %);
-    construir y correr tarda 26 s.
+    construir y correr tarda 26 s. Con la consigna inicial de 1,0 pu y los taps sin efecto
+    bloqueados (medido el 2026-12-31) quedan 17 de 591 (2,9 %), con el control cerrado.
   - **Periodo 21:** no converge con ninguno de los tres arranques de R4.
     - Sin los elevadores curados converge, con tensión mínima de 0,80 pu.
     - Con cualquiera de 29 de los 44 elevadores curados (incluso el de una planta de 2 MW), ya no
