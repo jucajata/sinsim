@@ -8,7 +8,7 @@ proyecto está en desarrollo y el contenido de un caso puede cambiar entre versi
 Cada caso registra en su traza la versión de sinsim con que se calculó: para reproducir un
 resultado, usa el código de esa versión.
 
-## [Sin publicar]
+## [0.8.0] - 2026-12-31
 
 ### Cambiado
 
