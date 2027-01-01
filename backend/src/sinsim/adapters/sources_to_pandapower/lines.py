@@ -26,7 +26,12 @@ from typing import Any
 import pandas as pd
 
 from sinsim.adapters.sources_to_pandapower import field_mapping as fm
-from sinsim.adapters.sources_to_pandapower._common import quality_fields, to_float, to_text
+from sinsim.adapters.sources_to_pandapower._common import (
+    quality_fields,
+    to_float,
+    to_iso_date,
+    to_text,
+)
 from sinsim.adapters.sources_to_pandapower.buses import (
     Declared,
     canonical_bus_id,
@@ -47,6 +52,7 @@ COLUMNS = [
     "max_i_ka",
     "parallel",
     "state",
+    "commissioning_date",
     "source_id",
     "imputed",
     "imputation_method",
@@ -205,6 +211,7 @@ def parse_lines(
                 "max_i_ka": (rated / 1000.0) if rated else None,
                 "parallel": 1,
                 "state": to_text(rec.get("state")),
+                "commissioning_date": to_iso_date(rec.get(fm.FPO_FIELD)),
                 **quality_fields(f"line:{idx}", missing),
             }
         )

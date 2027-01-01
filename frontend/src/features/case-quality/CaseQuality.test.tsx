@@ -75,6 +75,17 @@ describe("CaseQuality", () => {
     expect(screen.getByText(/vkr_percent = 0.2500/)).toBeInTheDocument();
   });
 
+  it("muestra los conflictos y las faltas de la fecha de puesta en operación (FR-110)", () => {
+    const quality = {
+      ...studyCase.quality,
+      missing_commissioning_date: [{ kind: "unidad", elements: ["solar:A", "solar:B"] }],
+      dispatched_before_commissioning: [{ resource: "GD GARZA", p_mw: 5, reason: "GD GARZA entra en operación el 2026-10-16" }],
+    };
+    render(<CaseQuality studyCase={{ ...studyCase, quality }} />);
+    expect(screen.getByText(/GD GARZA \(5,0 MW\): GD GARZA entra en operación el 2026-10-16/)).toBeInTheDocument();
+    expect(screen.getByText("unidad (2): solar:A; solar:B")).toBeInTheDocument();
+  });
+
   it("muestra por generador la consigna y los límites de reactiva con su fuente (FR-018)", () => {
     render(<CaseQuality studyCase={studyCase} />);
     const table = screen.getByTestId("generator-assumptions");

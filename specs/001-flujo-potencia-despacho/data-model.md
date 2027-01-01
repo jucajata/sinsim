@@ -61,6 +61,11 @@ Todas tienen `source_id` (el identificador del registro en `raw/`) para la traza
 las columnas de calidad `imputed: bool`, `imputation_method: str | null` y
 `missing_params: list[str]` (III.5).
 
+Las seis tablas de equipos (`lines`, `trafos2w`, `trafos3w`, `generators`, `shunts` y
+`svc_statcom`) tienen además `commissioning_date` (`YYYY-MM-DD` o nulo; FR-110), de `fpoDate`, o
+`dateFpo` en los condensadores. En snapshots anteriores a FR-110 se deriva de `raw/` al cargar,
+uniendo por `source_id`.
+
 | Tabla | Columnas principales (unidad) | Origen |
 |---|---|---|
 | `buses` | `bus_id` = "<SUBESTACIÓN>\|<kV>", `substation`, `vn_kv`, `level` ∈ {STN, STR, SDL}, `subarea` (str o nulo; FR-034), `lat`, `lon` (grados WGS84 o nulo; FR-035) | `SubstationInfo.voltageLevel[]`, `SubstationInfo.subAreaName` (sin el prefijo "SubArea "), `SubstationInfo.latitude`/`longitude`; en snapshots anteriores a FR-034/FR-035 se derivan de `raw/` al cargar |
@@ -135,6 +140,8 @@ ordenadas y floats con `repr`):
 
 **Advertencias**:
 - `DATES_DIFFER`, si `snapshot_date ≠ dispatch_date` (FR-025).
+- `DISPATCH_BEFORE_FPO`, si el despacho programa potencia en recursos cuyos equipos entran en
+  operación después de esa fecha (FR-110).
 - `PROGRAM_NOT_REAL_STATE`, siempre: "flujo sobre despacho programado" (FR-026).
 
 ## 5. Reporte de calidad (`QualityReport`)
@@ -146,7 +153,9 @@ ordenadas y floats con `repr`):
 | `transfers[]` | `{element, kind ∈ {gen, demand}, from_bus, to_bus, p_mw, q_mvar}` (FR-019, FR-014) |
 | `excluded[]` | `{element, kind, missing_params[]}` (FR-013) |
 | `imputed[]` | `{element, param, method, value}` (FR-013, III.5) |
-| `not_modeled[]` | `{element, kind, reason}`: enlaces internacionales o compensadores sin barra resoluble |
+| `not_modeled[]` | `{element, kind, reason}`: enlaces internacionales o compensadores sin barra resoluble, y equipos que entran en operación después del despacho (FR-110) |
+| `missing_commissioning_date[]` | `{kind, elements[]}`: equipos del caso sin fecha de puesta en operación en PARATEC, un grupo por tipo; se mantienen (FR-110) |
+| `dispatched_before_commissioning[]` | `{resource, p_mw, reason}`: recursos despachados antes de la puesta en operación de sus equipos; su generación se conserva (FR-110) |
 | `buses_without_coordinates[]` | Barras del modelo cuya subestación no tiene coordenadas en PARATEC (FR-035); nunca se infieren |
 | `buses_without_subarea[]` | Barras del modelo cuya subestación no tiene `subAreaName` en PARATEC (FR-034); nunca se infiere |
 | `islands[]` | `{island_id, n_buses, buses[], p_gen_lost_mw, p_demand_lost_mw, energized}` (FR-016). Solo la componente con la barra de ángulo tiene `energized = true`; cualquier otra isla es un hallazgo de calidad de datos, porque el SIN real no tiene islas (D-5) |

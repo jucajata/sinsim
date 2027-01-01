@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime
 from typing import Any
 
 from sinsim.adapters.sources_to_pandapower.field_mapping import MISSING_TOKENS
@@ -42,6 +43,20 @@ def to_text(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return None if text in MISSING_TOKENS else text
+
+
+def to_iso_date(value: Any) -> str | None:
+    """Fecha `YYYY-MM-DD` de un valor de PARATEC, o `None` si falta o no se puede leer.
+
+    PARATEC publica la misma fecha como "2026-10-18T00:00:00" o "2026-10-18", según la entidad.
+    """
+    text = to_text(value)
+    if text is None or not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(text).date().isoformat()
+    except ValueError:
+        return None
 
 
 def quality_fields(source_id: str, missing: list[str]) -> dict[str, Any]:

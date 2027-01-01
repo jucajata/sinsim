@@ -41,6 +41,7 @@ from sinsim.domain.errors import DomainError
 from sinsim.domain.ports import CaseRepository, EquivalenceRepository
 from sinsim.observability import log_event
 from sinsim.services.build_case import apply_aliases, frontier_map
+from sinsim.services.commissioning import commissioned_or_all, not_yet_commissioned
 from sinsim.services.step_ups import FLOW_BUS_SUFFIX, FLOW_TRAFO_PREFIX, lv_side, step_up_row
 
 log = logging.getLogger("sinsim.sc")
@@ -80,10 +81,13 @@ def build_sc_net(
     """Red de cortocircuito derivada del caso (research R3; FR-064 a FR-068)."""
     sc_cfg = cfg.config.shortcircuit
     net = pp.from_json_string(net_json)
+    dispatched = {name.rpartition("@")[0] for name in net.gen["name"].astype(str) if "@" in name}
     tables, _ = apply_aliases(snapshot.tables, equivalences.substation_aliases(on))
-    frontier = frontier_map(
-        tables.buses, tables.trafos2w, tables.trafos3w, cfg.config.network.min_vn_kv
-    )
+    # Equipos que entran en operación después del despacho: fuera, como en el flujo (FR-110).
+    t2, t3 = (df[~not_yet_commissioned(df, on)] for df in (tables.trafos2w, tables.trafos3w))
+    min_kv = cfg.config.network.min_vn_kv
+    frontier = frontier_map(tables.buses, t2, t3, min_kv)
+    any_date_frontier = frontier_map(tables.buses, tables.trafos2w, tables.trafos3w, min_kv)
     units = tables.generators
     units = units[units["state"] == IN_OPERATION]
     # Los elevadores del flujo (spec 005) no entran: el cortocircuito crea los suyos por unidad
@@ -126,11 +130,33 @@ def build_sc_net(
         if bus in by_name:
             return by_name[bus]
         moved = frontier.get(bus)
+        if moved is None and str(unit["unit_id"]) in dispatched_units:
+            moved = any_date_frontier.get(bus)
         return by_name.get(moved) if moved else None
+
+    # El flujo conserva la generación despachada aunque ninguna unidad del recurso opere todavía;
+    # aquí esas unidades también aportan, para que los dos cálculos vean la misma red.
+    dispatched_units: set[str] = set()
+    kept: set[str] = set()
+    for resource in sorted(dispatched):
+        eq = equivalences.resolve_resource(resource, on)
+        if eq is None:
+            continue
+        column = "plant" if eq.kind == "plant" else "unit"
+        own = tables.generators[tables.generators[column].isin(eq.paratec_ids)]
+        dispatched_units |= set(own["unit_id"].astype(str))
+        placed = own.loc[[resolve_bus(u) is not None for _, u in own.iterrows()]]
+        chosen, early = commissioned_or_all(placed, on)
+        if early:
+            kept |= set(chosen["unit_id"].astype(str))
+    late_units = set(units["unit_id"][not_yet_commissioned(units, on)].astype(str)) - kept
 
     for _, u in units.iterrows():
         unit_id = str(u["unit_id"])
         tech = str(u["tech"])
+        if unit_id in late_units:
+            built.excluded.append(ScExcluded(unit_id=unit_id, reason="fpo_posterior"))
+            continue
         bus_idx = resolve_bus(u)
         if bus_idx is None:
             built.excluded.append(ScExcluded(unit_id=unit_id, reason="sin_barra"))
@@ -168,11 +194,7 @@ def build_sc_net(
             continue
 
         equivalence = equivalences.step_up(unit_id, on)
-        step = (
-            step_up_row(equivalence.trafo_id, tables.trafos2w, tables.trafos3w)
-            if equivalence
-            else None
-        )
+        step = step_up_row(equivalence.trafo_id, t2, t3) if equivalence else None
         rated_u = rules._positive(u.get("vn_gen_kv"))
         lv_kv = lv_side(step[0], step[1], rated_u)[0] if step else None
         params = rules.source_parameters(

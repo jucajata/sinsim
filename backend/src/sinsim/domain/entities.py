@@ -211,6 +211,21 @@ class NotModeled(Frozen):
     reason: str
 
 
+class MissingCommissioningDate(Frozen):
+    """Equipos en operación sin fecha de puesta en operación legible, por tipo (FR-110)."""
+
+    kind: str
+    elements: list[str]
+
+
+class DispatchedBeforeCommissioning(Frozen):
+    """Recurso despachado antes de la fecha de puesta en operación de sus equipos (FR-110)."""
+
+    resource: str
+    p_mw: float
+    reason: str
+
+
 class Island(Frozen):
     """Componente conexa del modelo (FR-016, D-5)."""
 
@@ -349,6 +364,8 @@ class QualityReport(Frozen):
     """Barras del modelo cuya subestación no tiene coordenadas en PARATEC (FR-035)."""
     buses_without_subarea: list[str] = []
     """Barras del modelo cuya subestación no tiene subárea en PARATEC (FR-034)."""
+    missing_commissioning_date: list[MissingCommissioningDate] = []
+    dispatched_before_commissioning: list[DispatchedBeforeCommissioning] = []
     balance: Balance
     voltage_model: VoltageModel = "simple"
     """Modelo de tensión del caso (spec 005); los casos de la 0.7.x son «simple»."""

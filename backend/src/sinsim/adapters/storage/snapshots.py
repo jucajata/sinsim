@@ -13,13 +13,36 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from sinsim.adapters.sources_to_pandapower._common import to_float, to_text
+from sinsim.adapters.sources_to_pandapower._common import to_float, to_iso_date, to_text
 from sinsim.adapters.sources_to_pandapower.buses import parse_subareas, parse_substation_coords
-from sinsim.adapters.sources_to_pandapower.field_mapping import RESPONSE_DATA
+from sinsim.adapters.sources_to_pandapower.field_mapping import (
+    CAPACITOR_FPO_FIELD,
+    FPO_FIELD,
+    RESPONSE_DATA,
+)
 from sinsim.adapters.sources_to_pandapower.generators import MACHINE_COLUMNS, machine_params
 from sinsim.domain.entities import LoadedSnapshot, Manifest, SnapshotSummary, SnapshotTables
 from sinsim.domain.errors import DomainError
+from sinsim.scraper.paratec import BY_ENTITY
 from sinsim.scraper.writer import NORMALIZED, RAW_PARATEC, TABLE_NAMES, sha256_bytes, sha256_file
+
+_COMMISSIONING_SOURCES: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "lines": (("line", "paratec.lines", FPO_FIELD),),
+    "trafos2w": (("trafo", "paratec.transformers", FPO_FIELD),),
+    "trafos3w": (("trafo", "paratec.transformers", FPO_FIELD),),
+    "generators": (
+        ("hidráulica", "paratec.hydraulic_units", FPO_FIELD),
+        ("térmica", "paratec.thermal_units", FPO_FIELD),
+        ("solar", "paratec.solar_plants", FPO_FIELD),
+        ("eólica", "paratec.wind_plants", FPO_FIELD),
+    ),
+    "shunts": (
+        ("reactor", "paratec.reactors", FPO_FIELD),
+        ("capacitor", "paratec.capacitors", CAPACITOR_FPO_FIELD),
+    ),
+    "svc_statcom": (("svc", "paratec.svc_statcom", FPO_FIELD),),
+}
+"""Tabla → `(prefijo de source_id, entidad cruda, campo)` de la fecha de puesta en operación."""
 
 
 class ParquetSnapshotRepository:
@@ -131,6 +154,12 @@ class ParquetSnapshotRepository:
                     tables["trafos2w"], tables["trafos3w"], tables["shunts"], snapshot_date
                 )
             )
+        undated = {
+            name: tables[name]
+            for name in _COMMISSIONING_SOURCES
+            if "commissioning_date" not in tables[name].columns
+        }
+        tables.update(self._with_commissioning_dates_from_raw(undated, snapshot_date))
         return LoadedSnapshot(
             date=snapshot_date,
             manifest=manifest,
@@ -234,6 +263,30 @@ class ParquetSnapshotRepository:
             ]
             sh["maneuverable"] = sh["maneuverable"].astype(bool)
         return t2, t3, sh
+
+    def _with_commissioning_dates_from_raw(
+        self, tables: dict[str, pd.DataFrame], snapshot_date: date
+    ) -> dict[str, pd.DataFrame]:
+        """Añade `commissioning_date` a las tablas de snapshots anteriores a FR-110.
+
+        Mismo principio que `_with_machine_params_from_raw`: se deriva en memoria desde `raw/`,
+        sin escribir nada (constitución III.3 y III.4). Cada fila se une con su registro crudo
+        por `source_id` (`<prefijo>:<posición>`), no por nombre, que puede repetirse.
+        """
+        raw_dir = self._dir(snapshot_date) / RAW_PARATEC
+        out: dict[str, pd.DataFrame] = {}
+        for name, df in tables.items():
+            dates = {
+                f"{prefix}:{i}": to_iso_date(rec.get(field))
+                for prefix, entity, field in _COMMISSIONING_SOURCES[name]
+                for i, rec in enumerate(self._raw_records(raw_dir, BY_ENTITY[entity].raw_name))
+            }
+            out[name] = df.assign(
+                commissioning_date=pd.Series(
+                    [dates.get(str(s)) for s in df["source_id"]], index=df.index, dtype=object
+                )
+            )
+        return out
 
     @staticmethod
     def _raw_records(raw_dir: Path, pattern: str) -> list[dict[str, object]]:

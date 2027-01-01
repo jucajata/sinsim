@@ -13,6 +13,8 @@ export function CaseQuality({ studyCase }: Props): JSX.Element {
   const b = q.balance;
   const islandsOut = q.islands.slice(1);
   const lostGen = islandsOut.reduce((acc, i) => acc + i.p_gen_lost_mw, 0);
+  const undated = q.missing_commissioning_date ?? [];
+  const early = q.dispatched_before_commissioning ?? [];
   const generators = Array.isArray(studyCase.assumptions.generadores)
     ? (studyCase.assumptions.generadores as GeneratorAssumption[])
     : [];
@@ -131,6 +133,29 @@ export function CaseQuality({ studyCase }: Props): JSX.Element {
           {q.not_modeled.map((n) => (
             <li key={n.element}>
               {n.kind} {n.element}: {n.reason}
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Section title="Despachados antes de su puesta en operación" count={early.length}>
+        <p className="muted">PARATEC los pone en operación después del despacho; su generación se conserva (FR-110).</p>
+        <ul>
+          {early.map((d) => (
+            <li key={d.resource}>
+              {d.resource} ({fmtMw(d.p_mw)}): {d.reason}
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Section
+        title="Equipos sin fecha de puesta en operación en PARATEC"
+        count={undated.reduce((acc, m) => acc + m.elements.length, 0)}
+      >
+        <p className="muted">Se mantienen en el modelo: no se sabe si ya operaban en la fecha del despacho (FR-110).</p>
+        <ul>
+          {undated.map((m) => (
+            <li key={m.kind}>
+              {m.kind} ({m.elements.length}): {m.elements.join("; ")}
             </li>
           ))}
         </ul>

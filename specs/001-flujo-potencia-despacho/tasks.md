@@ -342,3 +342,9 @@ Aprobada por el usuario el 2026-10-21 (spec FR-038, FR-039, escenarios 5 y 6 de 
 - [X] T115 [US4] `TopologyView.tsx`: cambiar etiquetas o coloreado actualiza el grafo existente (datos `caption`/`flow_label` y `style().update()`) sin reconstruirlo; botón "Reiniciar mapa" (`reset-map`) que reconstruye la vista; paso e2e que comprueba que el zoom se conserva al cambiar una etiqueta y vuelve al inicial al reiniciar (FR-036, 2026-10-21)
 - [X] T116 [US4] Aviso de colaboración en el reporte de calidad (FR-040, 2026-10-21): componente `features/case-quality/Collaborate.tsx` con ventana emergente (`<dialog>`) y paso a paso, módulo puro `pending.ts` (texto de pendientes para copiar) con prueba Vitest; sección "Cómo colaborar" en `README.md`; paso e2e
 - [X] T114 [US3] Docs (`README.md`, `docs/fuentes-de-datos.md`), paso en `frontend/e2e/flujo.spec.ts` (fecha sin snapshot muestra el botón; no se descarga en la prueba), suite completa, `ruff`, `mypy`, `pnpm lint`, Vitest y e2e
+
+## Fase 15: Fecha de puesta en operación (FR-110; 2026-12-31)
+
+- [X] T117 [US2] Regla pura `domain/commissioning.py`; columna `commissioning_date` en los adaptadores y en el relleno desde `raw/` de `adapters/storage/snapshots.py`; pruebas unitarias
+- [X] T118 [US2] Filtro `services/commissioning.py` en `build_case.py` y `sc.py`, con la generación despachada conservada; secciones nuevas del reporte, CLI y `metadatos.json`; prueba de integración con fixtures
+- [ ] T119 [US2] Interfaz (`CaseQuality.tsx`, `api/types.ts`) y documentación escritas; falta correr `pnpm lint`, Vitest, e2e y la suite completa de `make test`

@@ -162,6 +162,10 @@ def metadata(case: StudyCase, run: Run, attribution: str) -> dict[str, Any]:
             "excluded": len(q.excluded),
             "imputed": len(q.imputed),
             "not_modeled": len(q.not_modeled),
+            "missing_commissioning_date": sum(
+                len(m.elements) for m in q.missing_commissioning_date
+            ),
+            "dispatched_before_commissioning": len(q.dispatched_before_commissioning),
             "islands": len(q.islands),
             "physical_issues": len(q.physical_issues),
             "step_ups_curated": sum(1 for u in q.step_ups if u.kind == "curado"),

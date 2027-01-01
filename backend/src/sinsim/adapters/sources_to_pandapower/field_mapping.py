@@ -13,6 +13,10 @@ from typing import Final
 RESPONSE_HEADER: Final = "header"
 RESPONSE_DATA: Final = "data"
 
+# Fecha de puesta en operación (FR-110): los condensadores usan otro nombre de campo.
+FPO_FIELD: Final = "fpoDate"
+CAPACITOR_FPO_FIELD: Final = "dateFpo"
+
 SUBSTATION: Final[dict[str, str]] = {
     "elementName": "substation",
     "voltageLevel": "voltage_levels_kv",
@@ -32,6 +36,7 @@ LINE: Final[dict[str, str]] = {
     "length": "length_km",
     "typeLines": "segments",
     "state": "state",
+    FPO_FIELD: "commissioning_date",
 }
 
 LINE_SEGMENT: Final[dict[str, str]] = {
@@ -67,6 +72,7 @@ TRANSFORMER: Final[dict[str, str]] = {
     "highStepU": "tap_max_u_kv",
     "lowStepU": "tap_min_u_kv",
     "elementStateName": "state",
+    FPO_FIELD: "commissioning_date",
 }
 
 WINDING: Final[dict[str, str]] = {
@@ -93,6 +99,7 @@ GENERATING_UNIT: Final[dict[str, str]] = {
     "ra": "rdss_pu",
     "x2": "x2_pu",
     "x0": "x0_pu",
+    FPO_FIELD: "commissioning_date",
 }
 # La reactancia subtransitoria no saturada tiene nombre distinto por tecnología.
 HYDRAULIC_XDSS_FIELD: Final = "xd2"
@@ -106,6 +113,7 @@ RENEWABLE_PLANT: Final[dict[str, str]] = {
     "netEffectiveCapacity": "p_max_mw",
     "elementStateName": "state",
     "operationMode": "operation_mode",
+    FPO_FIELD: "commissioning_date",
 }
 SOLAR_Q: Final[dict[str, str]] = {
     "absorptionCapacity": "q_absorb_mvar",
@@ -124,6 +132,7 @@ REACTOR: Final[dict[str, str]] = {
     "elementState": "state",
     "compensatorType": "compensator_type",
     "isManeuverable": "maneuverable",
+    FPO_FIELD: "commissioning_date",
 }
 
 CAPACITOR: Final[dict[str, str]] = {
@@ -133,6 +142,7 @@ CAPACITOR: Final[dict[str, str]] = {
     "ratedVoltage": "vn_kv",
     "elementState": "state",
     "compensationType": "compensator_type",
+    CAPACITOR_FPO_FIELD: "commissioning_date",
 }
 
 SVC_STATCOM: Final[dict[str, str]] = {
@@ -143,6 +153,7 @@ SVC_STATCOM: Final[dict[str, str]] = {
     "capacitiveRating": "cap_mvar",
     "elementType": "kind",
     "elementStateName": "state",
+    FPO_FIELD: "commissioning_date",
 }
 
 STATE_IN_OPERATION: Final = "Operación"

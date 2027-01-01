@@ -161,6 +161,8 @@ confianza del resultado en cada zona.
 - El flujo del caso no convergió: el cálculo de cortocircuito sí se ofrece y se ejecuta (FR-069).
 - Una unidad síncrona sin barra de conexión en el caso (su barra está por debajo del alcance y no
   tiene barra de frontera): queda excluida con la causa en `excluded`.
+- Una unidad que entra en operación después de la fecha del despacho: queda en `excluded` con la
+  causa `fpo_posterior`, salvo que el flujo la conserve por estar despachada (spec 001, FR-110).
 - Dos unidades que casan con el mismo transformador elevador (por ejemplo dos unidades de la misma
   planta con un solo transformador publicado): comparten el transformador, ambas en la misma barra
   de generación.

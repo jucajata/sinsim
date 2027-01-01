@@ -34,9 +34,11 @@ from sinsim.domain.constants import F_HZ, PERIODS_PER_DAY, S_BASE_MVA
 from sinsim.domain.entities import (
     WARNING_PROGRAM_NOT_REAL_STATE,
     CaseInputs,
+    DispatchedBeforeCommissioning,
     ExcludedElement,
     ImputedValue,
     LoadedSnapshot,
+    MissingCommissioningDate,
     NotModeled,
     QLimitImputation,
     QualityReport,
@@ -51,6 +53,11 @@ from sinsim.domain.entities import (
 from sinsim.domain.errors import DomainError
 from sinsim.domain.ports import CaseRepository, EquivalenceRepository, SubstationCoord
 from sinsim.services import islands as islands_service
+from sinsim.services.commissioning import (
+    COLUMN,
+    commissioned_or_all,
+    not_yet_commissioned,
+)
 from sinsim.services.snapshots import require_operating_point
 from sinsim.services.step_ups import FLOW_BUS_SUFFIX, FLOW_TRAFO_PREFIX, lv_side, step_up_row
 
@@ -66,6 +73,10 @@ class _Report:
     excluded: list[ExcludedElement] = field(default_factory=list)
     imputed: list[ImputedValue] = field(default_factory=list)
     not_modeled: list[NotModeled] = field(default_factory=list)
+    undated: dict[str, list[str]] = field(default_factory=dict)
+    dispatched_early: list[DispatchedBeforeCommissioning] = field(default_factory=list)
+    dispatched_units: set[str] = field(default_factory=set)
+    """Unidades que llevan potencia programada en el periodo."""
 
 
 @dataclass(frozen=True)
@@ -147,6 +158,30 @@ def _exclude_incomplete(df: pd.DataFrame, kind: str, id_col: str, report: _Repor
             )
         )
     return df[_complete(df)]
+
+
+def _commissioned(
+    df: pd.DataFrame, kind: str | None, id_col: str, on: date, report: _Report
+) -> pd.DataFrame:
+    """Quita y reporta los equipos que entran en operación después de `on` (FR-110).
+
+    Los que no tienen fecha se mantienen y se anotan por tipo. Con `kind = None`, el tipo es el de
+    la columna `kind` de la tabla.
+    """
+    late = not_yet_commissioned(df, on)
+    for is_late, (_, r) in zip(late, df.iterrows(), strict=True):
+        element, element_kind = str(r[id_col]), kind or str(r["kind"])
+        if is_late:
+            report.not_modeled.append(
+                NotModeled(
+                    element=element,
+                    kind=element_kind,
+                    reason=f"entra en operación el {r[COLUMN]}, después del despacho ({on})",
+                )
+            )
+        elif not isinstance(r[COLUMN], str):
+            report.undated.setdefault(element_kind, []).append(element)
+    return df[~late]
 
 
 # --- Alias de subestaciones --------------------------------------------------------
@@ -343,6 +378,7 @@ def _locate_generation(
     dispatch: pd.DataFrame,
     model_buses: set[str],
     frontier: dict[str, str],
+    late_frontier: dict[str, str],
     equivalences: EquivalenceRepository,
     on: date,
     cfg: LoadedConfig,
@@ -350,11 +386,16 @@ def _locate_generation(
 ) -> tuple[pd.DataFrame, pd.DataFrame, float, float, list[dict[str, Any]]]:
     """Asigna la potencia programada a generadores del modelo.
 
+    Un recurso usa solo las unidades que ya operan en `on`. Si ninguna opera todavía, o si su
+    barra solo llega al modelo por un transformador posterior (`late_frontier`), la generación
+    despachada se conserva y el conflicto se reporta (FR-110).
+
     Returns:
         `(gens, sgens, p_scheduled_total, p_located, repartos)`.
     """
     by_plant: dict[str, pd.DataFrame] = {str(k): v for k, v in gens_src.groupby("plant")}
     by_unit = gens_src.set_index("unit")
+    reach = frontier | late_frontier
     vm = cfg.config.generator.vm_pu_default
     gen_rows: list[dict[str, Any]] = []
     sgen_rows: list[dict[str, Any]] = []
@@ -400,20 +441,33 @@ def _locate_generation(
                 )
             )
             continue
+        placed = units[units.bus.isin(model_buses | reach.keys())]
+        units, early = commissioned_or_all(placed, on)
+        late_buses = sorted({str(b) for b in units.bus if b in late_frontier})
+        report.dispatched_units |= set(units.unit_id.astype(str))
+        if early or late_buses:
+            reasons = [
+                f"{u.unit} entra en operación el {u[COLUMN]}" for _, u in units.iterrows() if early
+            ] + [f"el transformador de frontera de {b} entra después" for b in late_buses]
+            report.dispatched_early.append(
+                DispatchedBeforeCommissioning(
+                    resource=resource, p_mw=p_mw, reason="; ".join(reasons)
+                )
+            )
         # Barra de destino por unidad: la propia si está en el modelo, la frontera si es SDL.
         targets: list[tuple[str, pd.Series]] = []
         for _, u in units.iterrows():
             unit_bus = u.bus if isinstance(u.bus, str) else ""
             if unit_bus in model_buses:
                 targets.append((unit_bus, u))
-            elif unit_bus in frontier:
-                targets.append((frontier[unit_bus], u))
+            elif unit_bus in reach:
+                targets.append((reach[unit_bus], u))
                 report.transfers.append(
                     Transfer(
                         element=f"{resource} / {u.unit}",
                         kind="gen",
                         from_bus=unit_bus,
-                        to_bus=frontier[unit_bus],
+                        to_bus=reach[unit_bus],
                         p_mw=0.0,  # se completa abajo con el reparto
                         q_mvar=0.0,
                     )
@@ -952,6 +1006,7 @@ def build_case(
     report = _Report()
     c = cfg.config
     min_kv = c.network.min_vn_kv
+    on = dispatch_snapshot.date
     aliases = equivalences.substation_aliases(dispatch_snapshot.date)
     t, merged_buses = _apply_aliases(snapshot.tables, aliases)
     # Coordenadas que PARATEC no publica (Pimampiro, en Ecuador), desde la tabla curada.
@@ -1001,11 +1056,15 @@ def build_case(
                 element=r.line_id, kind="línea", reason=f"fuera del alcance (< {min_kv:g} kV)"
             )
         )
-    lines = lines[scope]
+    lines = _commissioned(lines[scope], "línea", "line_id", on, report)
 
     t2_all = t.trafos2w[t.trafos2w.state == IN_OPERATION]
     t3_all = t.trafos3w[t.trafos3w.state == IN_OPERATION]
+    any_date_frontier = _frontier_map(buses, t2_all, t3_all, min_kv)
+    t2_all = _commissioned(t2_all, "transformador", "trafo_id", on, report)
+    t3_all = _commissioned(t3_all, "transformador 3w", "trafo_id", on, report)
     frontier = _frontier_map(buses, t2_all, t3_all, min_kv)
+    late_frontier = {b: to for b, to in any_date_frontier.items() if b not in frontier}
 
     t2 = _impute(t2_all, "transformador", "trafo_id", "vn_hv_kv", cfg, report)
     t2 = t2[in_scope(t2.hv_bus, t2.lv_bus)]
@@ -1051,25 +1110,39 @@ def build_case(
     shunts = t.shunts[
         (t.shunts.state == IN_OPERATION) & t.shunts.modeled & t.shunts.bus.isin(model_buses)
     ]
+    shunts = _commissioned(shunts, None, "shunt_id", on, report)
     for _, r in t.shunts[~t.shunts.modeled].iterrows():
         report.not_modeled.append(
             NotModeled(element=r.shunt_id, kind=r.kind, reason=r.reason or "parámetros faltantes")
         )
     svc = t.svc_statcom[t.svc_statcom.modeled & t.svc_statcom.bus.isin(model_buses)]
+    svc = _commissioned(svc, None, "id", on, report)
     for _, r in t.svc_statcom[~t.svc_statcom.modeled].iterrows():
         report.not_modeled.append(
             NotModeled(element=r.id, kind=r.kind, reason=r.reason or "parámetros faltantes")
         )
 
     # 2. Punto de operación.
-    on = dispatch_snapshot.date
     dt = dispatch_snapshot.tables
     equivalences_with_alias = _AliasedEquivalences(equivalences, aliases)
     dispatch = dt.dispatch[dt.dispatch.period == period]
     demand = dt.demand[dt.demand.period == period]
     gens, sgens, p_total, p_located, splits = _locate_generation(
-        t.generators, dispatch, model_buses, frontier, equivalences_with_alias, on, cfg, report
+        t.generators,
+        dispatch,
+        model_buses,
+        frontier,
+        late_frontier,
+        equivalences_with_alias,
+        on,
+        cfg,
+        report,
     )
+    # Las unidades despachadas ya están resueltas (también las tardías que se conservan).
+    carrying = t.generators.unit_id.isin(report.dispatched_units)
+    idle = (t.generators.state == IN_OPERATION) & ~carrying
+    started = carrying & ~not_yet_commissioned(t.generators, on)
+    _commissioned(t.generators[idle | started], "unidad", "unit_id", on, report)
     loads, p_demand, p_demand_unlocated = _locate_demand(
         demand, model_buses, declared_buses, frontier, equivalences_with_alias, on, report
     )
@@ -1078,8 +1151,11 @@ def build_case(
     step_up_uses: list[StepUpUse] = []
     q_imputed: list[QLimitImputation] = []
     if controlled and not gens.empty:
+        step_up_t2, step_up_t3 = (
+            df[~not_yet_commissioned(df, on)] for df in (t.trafos2w, t.trafos3w)
+        )
         vm_out = _controlled_generation(
-            gens, t.generators, equivalences_with_alias, on, t.trafos2w, t.trafos3w, cfg
+            gens, t.generators, equivalences_with_alias, on, step_up_t2, step_up_t3, cfg
         )
         gens, step_ups = vm_out.gens, vm_out.step_ups
         step_up_uses, q_imputed = vm_out.step_up_uses, vm_out.q_imputed
@@ -1154,6 +1230,11 @@ def build_case(
         buses_without_subarea=sorted(
             str(b) for b in model_bus_df.bus_id[_missing_subarea(model_bus_df)]
         ),
+        missing_commissioning_date=[
+            MissingCommissioningDate(kind=kind, elements=sorted(elements))
+            for kind, elements in sorted(report.undated.items())
+        ],
+        dispatched_before_commissioning=report.dispatched_early,
         balance=balance,
         voltage_model=c.voltage.model,
         step_ups=step_up_uses,
@@ -1247,6 +1328,13 @@ def build_case(
         warnings.append(
             f"DISPATCH_REVISED: se usó la versión {dv.used} del despacho "
             f"(disponibles: {', '.join(dv.available)})."
+        )
+    if report.dispatched_early:
+        early_mw = sum(d.p_mw for d in report.dispatched_early)
+        warnings.append(
+            f"DISPATCH_BEFORE_FPO: el despacho programa {early_mw:.1f} MW en "
+            f"{len(report.dispatched_early)} recursos cuyos equipos entran en operación "
+            f"después del {on} según PARATEC; su generación se conserva."
         )
     case = StudyCase(
         case_id=case_id_for(inputs),

@@ -28,7 +28,12 @@ from typing import Any
 import pandas as pd
 
 from sinsim.adapters.sources_to_pandapower import field_mapping as fm
-from sinsim.adapters.sources_to_pandapower._common import quality_fields, to_float, to_text
+from sinsim.adapters.sources_to_pandapower._common import (
+    quality_fields,
+    to_float,
+    to_iso_date,
+    to_text,
+)
 from sinsim.adapters.sources_to_pandapower.buses import (
     Declared,
     canonical_bus_id,
@@ -44,7 +49,14 @@ TAP_COLUMNS = [
     "tap_step_percent",
     "ltc",
 ]
-COMMON = ["state", "source_id", "imputed", "imputation_method", "missing_params"]
+COMMON = [
+    "state",
+    "commissioning_date",
+    "source_id",
+    "imputed",
+    "imputation_method",
+    "missing_params",
+]
 COLUMNS_2W = [
     "trafo_id",
     "name",
@@ -162,6 +174,7 @@ def parse_transformers(
             "i0_percent": 0.0,
             **tap_fields(rec, windings),
             "state": to_text(rec.get("elementStateName")),
+            "commissioning_date": to_iso_date(rec.get(fm.FPO_FIELD)),
         }
         if len(windings) == 2:
             (hv_kv, hv_sn), (lv_kv, lv_sn) = windings
