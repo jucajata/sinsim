@@ -155,7 +155,9 @@ nada (R-02, FR-004).
 
 PARATEC no tiene histórico: cualquier snapshot trae el despacho y la demanda de su fecha, pero
 los parámetros técnicos vigentes en el momento de la descarga (`extracted_at` del manifiesto).
-El comando y la interfaz lo avisan.
+El comando y la interfaz lo avisan. Los equipos que entran en operación después del despacho se
+excluyen por su fecha (`fpoDate`, o `dateFpo` en los condensadores; S51); lo que se retiró antes de
+la descarga no se puede recuperar.
 
 ## 6. Reglas para las pruebas
 

@@ -103,6 +103,21 @@ export interface NotModeled {
   reason: string;
 }
 
+/** Equipos sin fecha de puesta en operación en PARATEC, por tipo; se mantienen (FR-110). */
+export interface MissingCommissioningDate {
+  kind: string;
+  elements: string[];
+}
+
+/** Recurso despachado antes de la puesta en operación de sus equipos (FR-110). */
+export interface DispatchedBeforeCommissioning {
+  resource: string;
+  p_mw: number;
+  reason: string;
+  /** Parte de `p_mw` en una isla sin energizar; el resto se conserva. */
+  p_isolated_mw: number;
+}
+
 export interface Island {
   island_id: number;
   n_buses: number;
@@ -125,6 +140,9 @@ export interface QualityReport {
   buses_without_subarea?: string[];
   /** Barras del modelo sin coordenadas en PARATEC (FR-035); ausente en casos anteriores. */
   buses_without_coordinates?: string[];
+  /** Ausentes en casos anteriores a FR-110. */
+  missing_commissioning_date?: MissingCommissioningDate[];
+  dispatched_before_commissioning?: DispatchedBeforeCommissioning[];
   balance: Balance;
   /** Modelo de tensión (spec 005); ausente en casos anteriores, que son «simple». */
   voltage_model?: VoltageModel;

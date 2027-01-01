@@ -10,6 +10,8 @@ referencia queda con NaN y `converged=True`.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import networkx as nx
 import pandapower as pp
 import pandapower.topology as top
@@ -56,3 +58,20 @@ def detect_and_isolate(net: pp.pandapowerNet, angle_ref_bus: str) -> list[Island
     if len(islands) > 1:
         set_isolated_areas_out_of_service(net)
     return islands
+
+
+def buses_reconnected_by(islands: list[Island], links: Iterable[tuple[str, str]]) -> set[str]:
+    """Barras de islas sin energizar que `links` uniría con la isla energizada (FR-110).
+
+    Args:
+        islands: Resultado de `detect_and_isolate`, la energizada primero.
+        links: Pares de barras que unen los equipos que no están en el modelo.
+
+    Returns:
+        Las barras que están aisladas solo porque faltan esos equipos.
+    """
+    graph = nx.Graph(links)
+    for island in islands:
+        nx.add_path(graph, island.buses)
+    reached = nx.node_connected_component(graph, islands[0].buses[0])
+    return {b for island in islands[1:] for b in island.buses if b in reached}

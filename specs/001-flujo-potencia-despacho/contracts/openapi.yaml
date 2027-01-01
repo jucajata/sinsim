@@ -236,6 +236,8 @@ components:
         islands: {type: array, items: {type: object}}
         buses_without_coordinates: {type: array, items: {type: string}, description: "Barras del modelo sin coordenadas en PARATEC (FR-035)"}
         buses_without_subarea: {type: array, items: {type: string}, description: "Barras del modelo cuya subestación no tiene subárea en PARATEC (FR-034)"}
+        missing_commissioning_date: {type: array, items: {type: object, properties: {kind: {type: string}, elements: {type: array, items: {type: string}}}}, description: "Equipos sin fecha de puesta en operación, por tipo; se mantienen (FR-110)"}
+        dispatched_before_commissioning: {type: array, items: {type: object, properties: {resource: {type: string}, p_mw: {type: number}, reason: {type: string}, p_isolated_mw: {type: number}}}, description: "Recursos despachados antes de la puesta en operación de sus equipos; se conservan, salvo p_isolated_mw, que queda en una isla (FR-110)"}
         voltage_model: {type: string, enum: [controlado, simple], description: "Modelo de tensión del caso (spec 005); los casos de la 0.7.x son «simple»"}
         step_ups: {type: array, items: {type: object}, description: "Elevadores del flujo: StepUpUse (spec 005, contracts/openapi-voltage.yaml)"}
         q_limits_imputed: {type: array, items: {type: object}, description: "Límites de Q imputados: QLimitImputation (spec 005)"}

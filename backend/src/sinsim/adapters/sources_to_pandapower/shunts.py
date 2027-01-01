@@ -21,7 +21,12 @@ from typing import Any
 import pandas as pd
 
 from sinsim.adapters.sources_to_pandapower import field_mapping as fm
-from sinsim.adapters.sources_to_pandapower._common import quality_fields, to_float, to_text
+from sinsim.adapters.sources_to_pandapower._common import (
+    quality_fields,
+    to_float,
+    to_iso_date,
+    to_text,
+)
 from sinsim.adapters.sources_to_pandapower.buses import (
     Declared,
     canonical_bus_id,
@@ -40,6 +45,7 @@ SHUNT_COLUMNS = [
     "modeled",
     "reason",
     "state",
+    "commissioning_date",
     "source_id",
     "imputed",
     "imputation_method",
@@ -57,6 +63,7 @@ SVC_COLUMNS = [
     "modeled",
     "reason",
     "state",
+    "commissioning_date",
     "source_id",
     "imputed",
     "imputation_method",
@@ -98,6 +105,7 @@ def parse_shunts(
                 "modeled": not series and not missing,
                 "reason": "compensación serie" if series else None,
                 "state": to_text(rec.get("elementState")),
+                "commissioning_date": to_iso_date(rec.get(fm.FPO_FIELD)),
                 **quality_fields(f"reactor:{idx}", missing),
             }
         )
@@ -123,6 +131,7 @@ def parse_shunts(
                 "modeled": not series and not missing,
                 "reason": "compensación serie" if series else None,
                 "state": to_text(rec.get("elementState")),
+                "commissioning_date": to_iso_date(rec.get(fm.CAPACITOR_FPO_FIELD)),
                 **quality_fields(f"capacitor:{idx}", missing),
             }
         )
@@ -153,6 +162,7 @@ def parse_svc_statcom(data: Iterable[Mapping[str, Any]], declared: Declared) -> 
                 "modeled": shunt_kind and not missing,
                 "reason": None if shunt_kind else f"compensación serie ({kind})",
                 "state": to_text(rec.get("elementStateName")),
+                "commissioning_date": to_iso_date(rec.get(fm.FPO_FIELD)),
                 **quality_fields(f"svc:{idx}", missing),
             }
         )

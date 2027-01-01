@@ -124,6 +124,9 @@ def _print_case(case: StudyCase) -> None:
         f"{len(q.unlocated_demand)} | traslados a frontera: {len(q.transfers)} | excluidos: "
         f"{len(q.excluded)} | imputados: {len(q.imputed)} | no modelados: {len(q.not_modeled)}"
     )
+    if q.missing_commissioning_date:
+        undated = ", ".join(f"{len(m.elements)} {m.kind}" for m in q.missing_commissioning_date)
+        typer.echo(f"Sin fecha de puesta en operación en PARATEC (se mantienen): {undated}")
     lost = sum(i.p_gen_lost_mw for i in q.islands[1:])
     typer.echo(
         f"Islas: {len(q.islands)} (energizada: {q.islands[0].n_buses if q.islands else 0} barras; "

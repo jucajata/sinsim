@@ -26,7 +26,12 @@ from typing import Any
 import pandas as pd
 
 from sinsim.adapters.sources_to_pandapower import field_mapping as fm
-from sinsim.adapters.sources_to_pandapower._common import quality_fields, to_float, to_text
+from sinsim.adapters.sources_to_pandapower._common import (
+    quality_fields,
+    to_float,
+    to_iso_date,
+    to_text,
+)
 from sinsim.adapters.sources_to_pandapower.buses import (
     Declared,
     canonical_bus_id,
@@ -45,6 +50,7 @@ COLUMNS = [
     "q_gen_mvar",
     "tech",
     "state",
+    "commissioning_date",
     "operation_mode",
     "sn_mva",
     "vn_gen_kv",
@@ -173,6 +179,7 @@ def _row(
         "q_gen_mvar": q_gen,
         "tech": tech,
         "state": to_text(rec.get("elementStateName")),
+        "commissioning_date": to_iso_date(rec.get(fm.FPO_FIELD)),
         "operation_mode": to_text(rec.get("operationMode")),
         **{col: machine[col] for col in MACHINE_COLUMNS},
         **quality_fields(source_id, missing),

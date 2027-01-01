@@ -51,6 +51,7 @@ Todos los valores configurables están en `config/defaults.toml`, cada uno con s
 | S37 | Control en el N-1 | Equipos en el estado del caso base; sin acción del operador | Usuario (spec 005) | 2026-11-13 |
 | S38 | Transformadores de distribución | No se modelan; la Q de `PRON_BARRA` ya los incluye | Agente (propuesto, spec 005) | 2026-11-13 |
 | S39 | Consigna de tensión del modelo controlado | 1,0 pu en la terminal; el control la ajusta en pasos de 0,01 dentro de 0,95–1,05 | Usuario (spec 005, opción C) | 2026-11-14 |
+| S51 | Fecha de puesta en operación | Fuera del modelo lo que entra después del despacho; sin fecha, se mantiene con aviso | Usuario (FR-110) | 2026-12-31 |
 
 ## Detalle
 
@@ -402,6 +403,44 @@ del periodo 20 contra la referencia interna, pero deja 15 de los 23 periodos con
 encima del 5 % de barras fuera de rango (SC-027), casi todas por sobretensión, con el control sin
 cerrar. El usuario decidió volver a 1,0 pu.
 
+### S51. Fecha de puesta en operación (FR-110)
+
+El estado «Operación» de PARATEC es el del día de la descarga. Para no meter en una fecha pasada
+equipos que aún no existían, se compara la fecha de puesta en operación de cada equipo con la del
+**despacho**:
+
+- **Posterior:** el equipo queda fuera del flujo y del cortocircuito, y aparece en
+  `quality.not_modeled` (en el cortocircuito, las unidades van a `excluded` como `fpo_posterior`).
+  Ejemplo: el reactor de barra 1 de San Marcos, 120 Mvar a 500 kV, entró el 2026-10-18 y no está
+  en un caso con despacho del 2026-10-09.
+- **Igual:** el equipo entra.
+- **Sin fecha o ilegible:** el equipo se mantiene y se lista por tipo en
+  `quality.missing_commissioning_date`. En los snapshots revisados solo les falta a equipos en
+  estado «Pruebas», que entran al flujo únicamente si el despacho los programa.
+
+La generación despachada no se descarta por la fecha de sus unidades. Un recurso usa las unidades
+que ya operan; si ninguna opera todavía, o si su capacidad no alcanza para la potencia programada,
+las usa todas, porque una planta en pruebas puede estar despachada antes de su fecha oficial. Cada
+caso queda en `quality.dispatched_before_commissioning` y en la advertencia `DISPATCH_BEFORE_FPO`.
+
+Si la única frontera STR/SDL de una barra es un transformador posterior (por ejemplo, el reemplazo
+de uno que PARATEC ya no publica), la generación y la demanda de esa barra se siguen trasladando a
+la barra de alta: el despacho y el pronóstico muestran que estaba conectada. La generación se avisa
+con `DISPATCH_BEFORE_FPO` y la demanda con `DEMAND_BEFORE_FPO`.
+
+Las líneas y los transformadores de alta posteriores no se modelan aunque haya generación detrás. Si
+por eso una planta despachada queda en una isla sin energizar, sus MW salen del flujo, como en
+cualquier isla, y el reporte y la advertencia los separan de los que se conservan
+(`p_isolated_mw`).
+
+El cortocircuito no depende del despacho del periodo (FR-062): ninguna unidad posterior aporta,
+aunque el flujo conserve su generación.
+
+Si el elevador curado de un recurso es posterior al despacho, se aplican las reglas de un recurso
+sin elevador curado (S35 en el flujo, S31 en el cortocircuito).
+
+Origen: decisión del usuario, 2026-12-31. Los números S40 a S50 están reservados por la spec 006.
+
 ## Lo que NO es un supuesto sino una limitación conocida
 
 - Con el modelo de tensión controlado, el periodo 21 del snapshot incluido (pico del
@@ -417,5 +456,8 @@ cerrar. El usuario decidió volver a 1,0 pu.
   (tarea T064). `nodos_demanda.csv` quedó curada el 2026-10-31 en 528 de sus 543 filas (la
   fuente de cada una está en `note`); las 15 restantes siguen marcadas "NO CURADA". Lo que no se
   pudo ubicar aparece en el balance.
+- PARATEC no tiene histórico. La fecha de puesta en operación (S51) quita lo que aún no existía en
+  una fecha pasada, pero no recupera lo que se retiró o cambió de parámetros antes de la descarga.
+  Para una fecha pasada, el snapshot más fiel es el descargado más cerca de ella.
 - El resultado describe el **despacho programado**, nunca el estado real del SIN (R-10). Cada
   caso lleva la advertencia `PROGRAM_NOT_REAL_STATE`.

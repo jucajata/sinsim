@@ -41,6 +41,7 @@ from sinsim.domain.errors import DomainError
 from sinsim.domain.ports import CaseRepository, EquivalenceRepository
 from sinsim.observability import log_event
 from sinsim.services.build_case import apply_aliases, frontier_map
+from sinsim.services.commissioning import not_yet_commissioned
 from sinsim.services.step_ups import FLOW_BUS_SUFFIX, FLOW_TRAFO_PREFIX, lv_side, step_up_row
 
 log = logging.getLogger("sinsim.sc")
@@ -81,8 +82,21 @@ def build_sc_net(
     sc_cfg = cfg.config.shortcircuit
     net = pp.from_json_string(net_json)
     tables, _ = apply_aliases(snapshot.tables, equivalences.substation_aliases(on))
-    frontier = frontier_map(
-        tables.buses, tables.trafos2w, tables.trafos3w, cfg.config.network.min_vn_kv
+    # Equipos que entran en operación después del despacho: fuera, como en el flujo (FR-110). Una
+    # red guardada antes de esa regla todavía trae sus líneas y transformadores.
+    for element, df, id_col in (
+        (net.line, tables.lines, "line_id"),
+        (net.trafo, tables.trafos2w, "trafo_id"),
+        (net.trafo, tables.trafos3w, "trafo_id"),
+        (net.trafo3w, tables.trafos3w, "trafo_id"),
+    ):
+        late_ids = df[id_col][(df["state"] == IN_OPERATION) & not_yet_commissioned(df, on)]
+        element.drop(element.index[element["name"].isin(late_ids)], inplace=True)
+    t2, t3 = (df[~not_yet_commissioned(df, on)] for df in (tables.trafos2w, tables.trafos3w))
+    min_kv = cfg.config.network.min_vn_kv
+    # Como en el flujo, una barra cuya única frontera es posterior se sigue trasladando por ella.
+    frontier = frontier_map(tables.buses, tables.trafos2w, tables.trafos3w, min_kv) | frontier_map(
+        tables.buses, t2, t3, min_kv
     )
     units = tables.generators
     units = units[units["state"] == IN_OPERATION]
@@ -128,9 +142,16 @@ def build_sc_net(
         moved = frontier.get(bus)
         return by_name.get(moved) if moved else None
 
+    # Sin mirar el despacho del periodo, que no interviene en este cálculo (FR-062): una unidad
+    # posterior no aporta aunque el flujo conserve su generación programada.
+    late_units = set(units["unit_id"][not_yet_commissioned(units, on)].astype(str))
+
     for _, u in units.iterrows():
         unit_id = str(u["unit_id"])
         tech = str(u["tech"])
+        if unit_id in late_units:
+            built.excluded.append(ScExcluded(unit_id=unit_id, reason="fpo_posterior"))
+            continue
         bus_idx = resolve_bus(u)
         if bus_idx is None:
             built.excluded.append(ScExcluded(unit_id=unit_id, reason="sin_barra"))
@@ -168,11 +189,7 @@ def build_sc_net(
             continue
 
         equivalence = equivalences.step_up(unit_id, on)
-        step = (
-            step_up_row(equivalence.trafo_id, tables.trafos2w, tables.trafos3w)
-            if equivalence
-            else None
-        )
+        step = step_up_row(equivalence.trafo_id, t2, t3) if equivalence else None
         rated_u = rules._positive(u.get("vn_gen_kv"))
         lv_kv = lv_side(step[0], step[1], rated_u)[0] if step else None
         params = rules.source_parameters(

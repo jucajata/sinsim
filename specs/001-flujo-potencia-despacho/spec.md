@@ -331,6 +331,23 @@ Tipos de patrón EARS: **[U]** Ubicuo · **[E]** Por evento (Cuando) · **[S]** 
   la **misma subestación** con el nivel de tensión ≥ 57,5 kV **más bajo** que esté unido por
   un transformador al nivel original. Si no existe, el generador se trata como no ubicado
   (FR-012). La misma regla aplica a la demanda (FR-014).
+- **FR-110 [N]**: Si la fecha de puesta en operación que PARATEC publica para un equipo es
+  posterior a la fecha del despacho (no a la del snapshot), entonces el sistema DEBE excluirlo del
+  modelo del flujo y del cortocircuito, y listarlo en el reporte de calidad con esa fecha como
+  motivo. Aplica a líneas, transformadores (también como frontera STR/SDL y como elevador),
+  reactores, condensadores, SVC/STATCOM y unidades de generación.
+  - Si la fecha es la misma del despacho, el equipo entra.
+  - Si falta o no se puede leer, el equipo se mantiene y el reporte lo lista, agrupado por tipo.
+  - La generación despachada no se descarta por la fecha de sus unidades: un recurso usa las que ya
+    operan y, si no bastan para la potencia programada (o ninguna opera todavía), las conserva
+    todas; el reporte y una advertencia del caso muestran el conflicto.
+  - Si la única frontera STR/SDL de una barra es un transformador posterior, su generación
+    despachada y su demanda se siguen trasladando a la barra de alta, con una advertencia.
+  - Si las líneas o transformadores posteriores dejan generación despachada en una isla sin
+    energizar (FR-016), el reporte y la advertencia DEBEN decir cuántos MW quedan fuera y por qué.
+  - En el cortocircuito no se mira el despacho (FR-062): toda unidad posterior queda excluida.
+
+  Decidido por el usuario el 2026-12-31. El número sigue a los reservados por la spec 006.
 
 **Ejecución**
 

@@ -8,6 +8,35 @@ proyecto está en desarrollo y el contenido de un caso puede cambiar entre versi
 Cada caso registra en su traza la versión de sinsim con que se calculó: para reproducir un
 resultado, usa el código de esa versión.
 
+## [Sin publicar]
+
+### Corregido
+
+- **Equipos que aún no existían en la fecha calculada** (FR-110, S51). El modelo filtraba solo por
+  el estado del día de la descarga, así que una fecha pasada incluía equipos posteriores. Ahora
+  salen del flujo y del cortocircuito los que entran en operación después de la fecha del
+  despacho, y el reporte de calidad los lista con su fecha. Ejemplo: con el despacho del
+  2026-10-09 ya no está el reactor de 120 Mvar de San Marcos 500 kV, que entró el 2026-10-18.
+  La generación despachada se conserva en el flujo aunque sus unidades tengan fecha posterior, con
+  la advertencia `DISPATCH_BEFORE_FPO`; la que queda en una isla porque su línea o transformador
+  entra después se indica aparte. La demanda detrás de un transformador de frontera posterior se
+  sigue trasladando, con la advertencia `DEMAND_BEFORE_FPO`. Los casos con snapshot y despacho del
+  2026-10-20 no cambian; con un snapshot posterior y ese mismo despacho, sí.
+- El cortocircuito excluye toda unidad posterior al despacho, sin mirar si está programada en el
+  periodo (FR-062), y quita las ramas posteriores de las redes guardadas antes de este cambio. Los
+  `sc.json` guardados se recalculan.
+
+### Añadido
+
+- Columna `commissioning_date` en las tablas normalizadas de equipos, desde `fpoDate` y `dateFpo`
+  de PARATEC. En los snapshots anteriores se deriva en memoria desde `raw/`.
+- Secciones `missing_commissioning_date` y `dispatched_before_commissioning` en el reporte de
+  calidad, en la interfaz y como conteos en `metadatos.json`.
+
+### Limitación conocida
+
+- PARATEC no tiene histórico: lo que se retiró antes de la descarga no se puede recuperar.
+
 ## [0.8.0] - 2026-12-31
 
 ### Cambiado
