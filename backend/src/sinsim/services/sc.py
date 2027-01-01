@@ -41,7 +41,7 @@ from sinsim.domain.errors import DomainError
 from sinsim.domain.ports import CaseRepository, EquivalenceRepository
 from sinsim.observability import log_event
 from sinsim.services.build_case import apply_aliases, frontier_map
-from sinsim.services.commissioning import commissioned_or_all, not_yet_commissioned
+from sinsim.services.commissioning import not_yet_commissioned
 from sinsim.services.step_ups import FLOW_BUS_SUFFIX, FLOW_TRAFO_PREFIX, lv_side, step_up_row
 
 log = logging.getLogger("sinsim.sc")
@@ -81,13 +81,23 @@ def build_sc_net(
     """Red de cortocircuito derivada del caso (research R3; FR-064 a FR-068)."""
     sc_cfg = cfg.config.shortcircuit
     net = pp.from_json_string(net_json)
-    dispatched = {name.rpartition("@")[0] for name in net.gen["name"].astype(str) if "@" in name}
     tables, _ = apply_aliases(snapshot.tables, equivalences.substation_aliases(on))
-    # Equipos que entran en operación después del despacho: fuera, como en el flujo (FR-110).
+    # Equipos que entran en operación después del despacho: fuera, como en el flujo (FR-110). Una
+    # red guardada antes de esa regla todavía trae sus líneas y transformadores.
+    for element, df, id_col in (
+        (net.line, tables.lines, "line_id"),
+        (net.trafo, tables.trafos2w, "trafo_id"),
+        (net.trafo, tables.trafos3w, "trafo_id"),
+        (net.trafo3w, tables.trafos3w, "trafo_id"),
+    ):
+        late_ids = df[id_col][(df["state"] == IN_OPERATION) & not_yet_commissioned(df, on)]
+        element.drop(element.index[element["name"].isin(late_ids)], inplace=True)
     t2, t3 = (df[~not_yet_commissioned(df, on)] for df in (tables.trafos2w, tables.trafos3w))
     min_kv = cfg.config.network.min_vn_kv
-    frontier = frontier_map(tables.buses, t2, t3, min_kv)
-    any_date_frontier = frontier_map(tables.buses, tables.trafos2w, tables.trafos3w, min_kv)
+    # Como en el flujo, una barra cuya única frontera es posterior se sigue trasladando por ella.
+    frontier = frontier_map(tables.buses, tables.trafos2w, tables.trafos3w, min_kv) | frontier_map(
+        tables.buses, t2, t3, min_kv
+    )
     units = tables.generators
     units = units[units["state"] == IN_OPERATION]
     # Los elevadores del flujo (spec 005) no entran: el cortocircuito crea los suyos por unidad
@@ -130,26 +140,11 @@ def build_sc_net(
         if bus in by_name:
             return by_name[bus]
         moved = frontier.get(bus)
-        if moved is None and str(unit["unit_id"]) in dispatched_units:
-            moved = any_date_frontier.get(bus)
         return by_name.get(moved) if moved else None
 
-    # El flujo conserva la generación despachada aunque ninguna unidad del recurso opere todavía;
-    # aquí esas unidades también aportan, para que los dos cálculos vean la misma red.
-    dispatched_units: set[str] = set()
-    kept: set[str] = set()
-    for resource in sorted(dispatched):
-        eq = equivalences.resolve_resource(resource, on)
-        if eq is None:
-            continue
-        column = "plant" if eq.kind == "plant" else "unit"
-        own = tables.generators[tables.generators[column].isin(eq.paratec_ids)]
-        dispatched_units |= set(own["unit_id"].astype(str))
-        placed = own.loc[[resolve_bus(u) is not None for _, u in own.iterrows()]]
-        chosen, early = commissioned_or_all(placed, on)
-        if early:
-            kept |= set(chosen["unit_id"].astype(str))
-    late_units = set(units["unit_id"][not_yet_commissioned(units, on)].astype(str)) - kept
+    # Sin mirar el despacho del periodo, que no interviene en este cálculo (FR-062): una unidad
+    # posterior no aporta aunque el flujo conserve su generación programada.
+    late_units = set(units["unit_id"][not_yet_commissioned(units, on)].astype(str))
 
     for _, u in units.iterrows():
         unit_id = str(u["unit_id"])

@@ -79,7 +79,7 @@ describe("CaseQuality", () => {
     const quality = {
       ...studyCase.quality,
       missing_commissioning_date: [{ kind: "unidad", elements: ["solar:A", "solar:B"] }],
-      dispatched_before_commissioning: [{ resource: "GD GARZA", p_mw: 5, reason: "GD GARZA entra en operación el 2026-10-16" }],
+      dispatched_before_commissioning: [{ resource: "GD GARZA", p_mw: 5, reason: "GD GARZA entra en operación el 2026-10-16", p_isolated_mw: 0 }],
     };
     render(<CaseQuality studyCase={{ ...studyCase, quality }} />);
     expect(screen.getByText(/GD GARZA \(5,0 MW\): GD GARZA entra en operación el 2026-10-16/)).toBeInTheDocument();

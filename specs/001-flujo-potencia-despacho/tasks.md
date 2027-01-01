@@ -348,3 +348,4 @@ Aprobada por el usuario el 2026-10-21 (spec FR-038, FR-039, escenarios 5 y 6 de 
 - [X] T117 [US2] Regla pura `domain/commissioning.py`; columna `commissioning_date` en los adaptadores y en el relleno desde `raw/` de `adapters/storage/snapshots.py`; pruebas unitarias
 - [X] T118 [US2] Filtro `services/commissioning.py` en `build_case.py` y `sc.py`, con la generación despachada conservada; secciones nuevas del reporte, CLI y `metadatos.json`; prueba de integración con fixtures
 - [ ] T119 [US2] Interfaz (`CaseQuality.tsx`, `api/types.ts`) y documentación escritas; falta correr `pnpm lint`, Vitest, e2e y la suite completa de `make test`
+- [ ] T120 Antes de publicar o desplegar FR-110, subir la versión de sinsim: entra en el `case_id`, y sin ese cambio la API devuelve los casos guardados con la 0.8.0, construidos sin la regla

@@ -224,6 +224,8 @@ class DispatchedBeforeCommissioning(Frozen):
     resource: str
     p_mw: float
     reason: str
+    p_isolated_mw: float = 0.0
+    """Parte de `p_mw` en una isla sin energizar porque su conexión entra después."""
 
 
 class Island(Frozen):

@@ -18,19 +18,27 @@ def not_yet_commissioned(df: pd.DataFrame, on: date) -> pd.Series:
     )
 
 
-def commissioned_or_all(units: pd.DataFrame, on: date) -> tuple[pd.DataFrame, bool]:
-    """Unidades de un recurso despachado que ya operan en `on`; si no hay ninguna, todas.
+def commissioned_or_all(units: pd.DataFrame, on: date, p_mw: float) -> tuple[pd.DataFrame, bool]:
+    """Unidades que ya operan en `on` si bastan para la potencia programada; si no, todas.
 
-    El despacho programa potencia para el recurso, así que su generación no se descarta aunque
-    PARATEC ponga todas sus unidades en operación más tarde.
+    Un despacho mayor que la capacidad de las unidades que ya operan (o sin ninguna que opere)
+    indica que las tardías ya generaban: la generación no se descarta ni se concentra en las demás.
+
+    Args:
+        units: Unidades del recurso, con `p_max_mw` y la fecha de puesta en operación.
+        on: Fecha del despacho.
+        p_mw: Potencia programada del recurso en el periodo.
 
     Returns:
-        `(unidades, conflicto)`; `conflicto` es `True` si ninguna unidad opera todavía.
+        `(unidades, conflicto)`; `conflicto` es `True` si hizo falta conservar unidades tardías.
+        Si falta el `p_max_mw` de una unidad que ya opera, se supone que bastan.
     """
     late = not_yet_commissioned(units, on)
-    if len(units) and late.all():
-        return units, True
-    return units[~late], False
+    started = units[~late]
+    enough = len(started) > 0 and not p_mw > started.p_max_mw.astype(float).sum(skipna=False)
+    if not late.any() or enough:
+        return started, False
+    return units, True
 
 
 __all__ = ["COLUMN", "commissioned_or_all", "not_yet_commissioned"]

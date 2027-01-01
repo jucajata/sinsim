@@ -637,7 +637,7 @@ def config_hash(config: Mapping[str, Any], equivalences_sha256: str, units_sha25
 
 
 def units_sha256(units: pd.DataFrame) -> str:
-    """Hash de los parámetros de máquina de las unidades, en orden de `unit_id`."""
+    """Hash de los parámetros y la fecha de operación de las unidades, en orden de `unit_id`."""
     cols = [
         c
         for c in (
@@ -651,6 +651,7 @@ def units_sha256(units: pd.DataFrame) -> str:
             "cos_phi",
             "xdss_pu",
             "rdss_pu",
+            "commissioning_date",
         )
         if c in units.columns
     ]

@@ -138,7 +138,7 @@ export function CaseQuality({ studyCase }: Props): JSX.Element {
         </ul>
       </Section>
       <Section title="Despachados antes de su puesta en operación" count={early.length}>
-        <p className="muted">PARATEC los pone en operación después del despacho; su generación se conserva (FR-110).</p>
+        <p className="muted">PARATEC pone sus equipos en operación después del despacho; su generación se conserva, salvo la que queda en una isla (FR-110).</p>
         <ul>
           {early.map((d) => (
             <li key={d.resource}>

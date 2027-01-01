@@ -418,10 +418,23 @@ equipos que aún no existían, se compara la fecha de puesta en operación de ca
   `quality.missing_commissioning_date`. En los snapshots revisados solo les falta a equipos en
   estado «Pruebas», que entran al flujo únicamente si el despacho los programa.
 
-La generación despachada se conserva siempre. Un recurso usa las unidades que ya operan; si
-ninguna opera todavía, las usa todas, porque una planta en pruebas puede estar despachada antes de
-su fecha oficial. Lo mismo pasa si su única frontera STR/SDL es un transformador posterior. Cada
+La generación despachada no se descarta por la fecha de sus unidades. Un recurso usa las unidades
+que ya operan; si ninguna opera todavía, o si su capacidad no alcanza para la potencia programada,
+las usa todas, porque una planta en pruebas puede estar despachada antes de su fecha oficial. Cada
 caso queda en `quality.dispatched_before_commissioning` y en la advertencia `DISPATCH_BEFORE_FPO`.
+
+Si la única frontera STR/SDL de una barra es un transformador posterior (por ejemplo, el reemplazo
+de uno que PARATEC ya no publica), la generación y la demanda de esa barra se siguen trasladando a
+la barra de alta: el despacho y el pronóstico muestran que estaba conectada. La generación se avisa
+con `DISPATCH_BEFORE_FPO` y la demanda con `DEMAND_BEFORE_FPO`.
+
+Las líneas y los transformadores de alta posteriores no se modelan aunque haya generación detrás. Si
+por eso una planta despachada queda en una isla sin energizar, sus MW salen del flujo, como en
+cualquier isla, y el reporte y la advertencia los separan de los que se conservan
+(`p_isolated_mw`).
+
+El cortocircuito no depende del despacho del periodo (FR-062): ninguna unidad posterior aporta,
+aunque el flujo conserve su generación.
 
 Si el elevador curado de un recurso es posterior al despacho, se aplican las reglas de un recurso
 sin elevador curado (S35 en el flujo, S31 en el cortocircuito).

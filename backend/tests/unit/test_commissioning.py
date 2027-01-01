@@ -10,7 +10,10 @@ import pytest
 from sinsim.adapters.sources_to_pandapower import generators, lines, shunts, trafos
 from sinsim.adapters.sources_to_pandapower._common import to_iso_date
 from sinsim.domain.commissioning import starts_after
+from sinsim.domain.entities import Island
+from sinsim.domain.shortcircuit import units_sha256
 from sinsim.services.commissioning import commissioned_or_all, not_yet_commissioned
+from sinsim.services.islands import buses_reconnected_by
 
 ON = date(2026, 10, 9)
 
@@ -52,14 +55,55 @@ def test_not_yet_commissioned_tolerates_every_missing_marker():
     assert not_yet_commissioned(df.iloc[:0], ON).tolist() == []
 
 
-def test_commissioned_or_all_keeps_everything_only_when_nothing_has_started():
-    df = pd.DataFrame({"unit": ["A", "B"], "commissioning_date": ["2026-10-08", "2026-10-10"]})
-    units, conflict = commissioned_or_all(df, ON)
-    assert units.unit.tolist() == ["A"] and conflict is False
-    units, conflict = commissioned_or_all(df[df.unit == "B"], ON)
-    assert units.unit.tolist() == ["B"] and conflict is True
-    units, conflict = commissioned_or_all(df.iloc[:0], ON)
-    assert units.empty and conflict is False
+@pytest.mark.parametrize(
+    ("p_mw", "p_max", "late", "expected"),
+    [
+        (50.0, 50.0, ["B"], ["A"]),  # la que ya opera alcanza justo
+        (50.1, 50.0, ["B"], ["A", "B"]),  # no alcanza: la tardía ya generaba
+        (50.1, None, ["B"], ["A"]),  # sin capacidad publicada no se puede comprobar
+        (10.0, 50.0, ["A", "B"], ["A", "B"]),  # ninguna opera todavía
+        (500.0, 50.0, [], ["A", "B"]),  # sin tardías no hay conflicto
+    ],
+)
+def test_commissioned_or_all_keeps_late_units_only_when_needed(p_mw, p_max, late, expected):
+    df = pd.DataFrame(
+        {
+            "unit": ["A", "B"],
+            "p_max_mw": [p_max, 50.0],
+            "commissioning_date": ["2026-10-10" if u in late else "2026-10-08" for u in "AB"],
+        }
+    )
+    units, conflict = commissioned_or_all(df, ON, p_mw)
+    assert units.unit.tolist() == expected
+    assert conflict is bool(set(expected) & set(late))
+    empty, conflict = commissioned_or_all(df.iloc[:0], ON, p_mw)
+    assert empty.empty and conflict is False
+
+
+def test_buses_reconnected_by_ignores_islands_that_the_links_do_not_join():
+    islands = [
+        Island(
+            island_id=i,
+            n_buses=len(buses),
+            buses=buses,
+            p_gen_lost_mw=0.0,
+            p_demand_lost_mw=0.0,
+            energized=i == 0,
+        )
+        for i, buses in enumerate([["A", "B"], ["C", "D"], ["E"], ["F"]])
+    ]
+    # X solo existe en los enlaces; E y F se unen entre sí, pero no con la isla energizada.
+    links = [("B", "X"), ("X", "C"), ("E", "F")]
+    assert buses_reconnected_by(islands, links) == {"C", "D"}
+    assert buses_reconnected_by(islands, []) == set()
+
+
+def test_units_hash_depends_on_the_commissioning_date():
+    """Un `sc.json` calculado sin la fecha deja de estar vigente (FR-071, FR-110)."""
+    df = pd.DataFrame({"unit_id": ["A"], "commissioning_date": ["2026-10-08"]})
+    other = df.assign(commissioning_date="2026-10-10")
+    hashes = {units_sha256(d) for d in (df, other, df.drop(columns="commissioning_date"))}
+    assert len(hashes) == 3
 
 
 def test_parsers_read_the_field_of_each_entity():

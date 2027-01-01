@@ -17,8 +17,14 @@ resultado, usa el código de esa versión.
   salen del flujo y del cortocircuito los que entran en operación después de la fecha del
   despacho, y el reporte de calidad los lista con su fecha. Ejemplo: con el despacho del
   2026-10-09 ya no está el reactor de 120 Mvar de San Marcos 500 kV, que entró el 2026-10-18.
-  La generación despachada se conserva aunque sus unidades tengan fecha posterior, con la
-  advertencia `DISPATCH_BEFORE_FPO`. Los casos con despacho del 2026-10-20 no cambian.
+  La generación despachada se conserva en el flujo aunque sus unidades tengan fecha posterior, con
+  la advertencia `DISPATCH_BEFORE_FPO`; la que queda en una isla porque su línea o transformador
+  entra después se indica aparte. La demanda detrás de un transformador de frontera posterior se
+  sigue trasladando, con la advertencia `DEMAND_BEFORE_FPO`. Los casos con snapshot y despacho del
+  2026-10-20 no cambian; con un snapshot posterior y ese mismo despacho, sí.
+- El cortocircuito excluye toda unidad posterior al despacho, sin mirar si está programada en el
+  periodo (FR-062), y quita las ramas posteriores de las redes guardadas antes de este cambio. Los
+  `sc.json` guardados se recalculan.
 
 ### Añadido
 

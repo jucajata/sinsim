@@ -142,6 +142,8 @@ ordenadas y floats con `repr`):
 - `DATES_DIFFER`, si `snapshot_date ≠ dispatch_date` (FR-025).
 - `DISPATCH_BEFORE_FPO`, si el despacho programa potencia en recursos cuyos equipos entran en
   operación después de esa fecha (FR-110).
+- `DEMAND_BEFORE_FPO`, si se traslada demanda por un transformador de frontera que entra en
+  operación después de esa fecha (FR-110).
 - `PROGRAM_NOT_REAL_STATE`, siempre: "flujo sobre despacho programado" (FR-026).
 
 ## 5. Reporte de calidad (`QualityReport`)
@@ -155,7 +157,7 @@ ordenadas y floats con `repr`):
 | `imputed[]` | `{element, param, method, value}` (FR-013, III.5) |
 | `not_modeled[]` | `{element, kind, reason}`: enlaces internacionales o compensadores sin barra resoluble, y equipos que entran en operación después del despacho (FR-110) |
 | `missing_commissioning_date[]` | `{kind, elements[]}`: equipos del caso sin fecha de puesta en operación en PARATEC, un grupo por tipo; se mantienen (FR-110) |
-| `dispatched_before_commissioning[]` | `{resource, p_mw, reason}`: recursos despachados antes de la puesta en operación de sus equipos; su generación se conserva (FR-110) |
+| `dispatched_before_commissioning[]` | `{resource, p_mw, reason, p_isolated_mw}`: recursos despachados antes de la puesta en operación de sus equipos; su generación se conserva, salvo `p_isolated_mw`, que queda en una isla sin energizar porque su conexión entra después (FR-110) |
 | `buses_without_coordinates[]` | Barras del modelo cuya subestación no tiene coordenadas en PARATEC (FR-035); nunca se infieren |
 | `buses_without_subarea[]` | Barras del modelo cuya subestación no tiene `subAreaName` en PARATEC (FR-034); nunca se infiere |
 | `islands[]` | `{island_id, n_buses, buses[], p_gen_lost_mw, p_demand_lost_mw, energized}` (FR-016). Solo la componente con la barra de ángulo tiene `energized = true`; cualquier otra isla es un hallazgo de calidad de datos, porque el SIN real no tiene islas (D-5) |

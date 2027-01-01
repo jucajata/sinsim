@@ -109,11 +109,13 @@ export interface MissingCommissioningDate {
   elements: string[];
 }
 
-/** Recurso despachado antes de la puesta en operación de sus equipos; se conserva (FR-110). */
+/** Recurso despachado antes de la puesta en operación de sus equipos (FR-110). */
 export interface DispatchedBeforeCommissioning {
   resource: string;
   p_mw: number;
   reason: string;
+  /** Parte de `p_mw` en una isla sin energizar; el resto se conserva. */
+  p_isolated_mw: number;
 }
 
 export interface Island {

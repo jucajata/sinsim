@@ -16,6 +16,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from itertools import combinations
 from typing import Any, cast
 
 import pandapower as pp
@@ -182,6 +183,39 @@ def _commissioned(
         elif not isinstance(r[COLUMN], str):
             report.undated.setdefault(element_kind, []).append(element)
     return df[~late]
+
+
+def _late_links(
+    df: pd.DataFrame, on: date, model_buses: set[str], *cols: str
+) -> list[tuple[str, str]]:
+    """Pares de barras del modelo que unirían los equipos posteriores a `on` (FR-110)."""
+    rows = df.loc[not_yet_commissioned(df, on), list(cols)].itertuples(index=False)
+    return [pair for row in rows for pair in combinations((b for b in row if b in model_buses), 2)]
+
+
+def _report_isolated_dispatch(
+    gens: pd.DataFrame, sgens: pd.DataFrame, isolated: set[str], report: _Report
+) -> None:
+    """Anota la generación despachada en barras aisladas por equipos posteriores (FR-110).
+
+    Esos equipos no se modelan, así que la potencia queda en la isla; aquí se dice por qué.
+    """
+    located = pd.concat([df[["resource", "bus", "p_mw"]] for df in (gens, sgens) if len(df)])
+    early = {d.resource: d for d in report.dispatched_early}
+    for resource, rows in located[located.bus.isin(isolated)].groupby("resource"):
+        name, lost = str(resource), float(rows.p_mw.sum())
+        reason = (
+            f"{lost:.1f} MW quedan en una isla sin energizar: la conexión de "
+            f"{', '.join(sorted(set(rows.bus)))} entra en operación después"
+        )
+        known = early.get(name)
+        early[name] = DispatchedBeforeCommissioning(
+            resource=name,
+            p_mw=known.p_mw if known else float(located.p_mw[located.resource == name].sum()),
+            reason=f"{known.reason}; {reason}" if known else reason,
+            p_isolated_mw=lost,
+        )
+    report.dispatched_early = list(early.values())
 
 
 # --- Alias de subestaciones --------------------------------------------------------
@@ -386,9 +420,9 @@ def _locate_generation(
 ) -> tuple[pd.DataFrame, pd.DataFrame, float, float, list[dict[str, Any]]]:
     """Asigna la potencia programada a generadores del modelo.
 
-    Un recurso usa solo las unidades que ya operan en `on`. Si ninguna opera todavía, o si su
-    barra solo llega al modelo por un transformador posterior (`late_frontier`), la generación
-    despachada se conserva y el conflicto se reporta (FR-110).
+    Un recurso usa solo las unidades que ya operan en `on`. Si no bastan para la potencia
+    programada, o si su barra solo llega al modelo por un transformador posterior
+    (`late_frontier`), la generación despachada se conserva y el conflicto se reporta (FR-110).
 
     Returns:
         `(gens, sgens, p_scheduled_total, p_located, repartos)`.
@@ -442,12 +476,13 @@ def _locate_generation(
             )
             continue
         placed = units[units.bus.isin(model_buses | reach.keys())]
-        units, early = commissioned_or_all(placed, on)
+        units, early = commissioned_or_all(placed, on, p_mw)
         late_buses = sorted({str(b) for b in units.bus if b in late_frontier})
         report.dispatched_units |= set(units.unit_id.astype(str))
         if early or late_buses:
             reasons = [
-                f"{u.unit} entra en operación el {u[COLUMN]}" for _, u in units.iterrows() if early
+                f"{u.unit} entra en operación el {u[COLUMN]}"
+                for _, u in units[not_yet_commissioned(units, on)].iterrows()
             ] + [f"el transformador de frontera de {b} entra después" for b in late_buses]
             report.dispatched_early.append(
                 DispatchedBeforeCommissioning(
@@ -1056,10 +1091,14 @@ def build_case(
                 element=r.line_id, kind="línea", reason=f"fuera del alcance (< {min_kv:g} kV)"
             )
         )
-    lines = _commissioned(lines[scope], "línea", "line_id", on, report)
+    lines = lines[scope]
+    late_links = _late_links(lines, on, model_buses, "from_bus", "to_bus")
+    lines = _commissioned(lines, "línea", "line_id", on, report)
 
     t2_all = t.trafos2w[t.trafos2w.state == IN_OPERATION]
     t3_all = t.trafos3w[t.trafos3w.state == IN_OPERATION]
+    late_links += _late_links(t2_all, on, model_buses, "hv_bus", "lv_bus")
+    late_links += _late_links(t3_all, on, model_buses, "hv_bus", "mv_bus", "lv_bus")
     any_date_frontier = _frontier_map(buses, t2_all, t3_all, min_kv)
     t2_all = _commissioned(t2_all, "transformador", "trafo_id", on, report)
     t3_all = _commissioned(t3_all, "transformador 3w", "trafo_id", on, report)
@@ -1143,8 +1182,15 @@ def build_case(
     idle = (t.generators.state == IN_OPERATION) & ~carrying
     started = carrying & ~not_yet_commissioned(t.generators, on)
     _commissioned(t.generators[idle | started], "unidad", "unit_id", on, report)
+    # La demanda pronosticada se atendía ese día: se traslada igual que la generación (FR-110).
     loads, p_demand, p_demand_unlocated = _locate_demand(
-        demand, model_buses, declared_buses, frontier, equivalences_with_alias, on, report
+        demand,
+        model_buses,
+        declared_buses,
+        frontier | late_frontier,
+        equivalences_with_alias,
+        on,
+        report,
     )
     controlled = c.voltage.model == "controlado"
     step_ups = pd.DataFrame()
@@ -1207,6 +1253,8 @@ def build_case(
     )
     net = build_net(model, F_HZ, S_BASE_MVA)
     islands = islands_service.detect_and_isolate(net, ref_bus)
+    isolated = islands_service.buses_reconnected_by(islands, late_links)
+    _report_isolated_dispatch(gens, sgens, isolated, report)
 
     # 5. Reporte, supuestos, advertencias e identidad.
     balance = compute_balance(
@@ -1331,10 +1379,26 @@ def build_case(
         )
     if report.dispatched_early:
         early_mw = sum(d.p_mw for d in report.dispatched_early)
+        isolated_mw = sum(d.p_isolated_mw for d in report.dispatched_early)
+        outcome = (
+            f"{early_mw - isolated_mw:.1f} MW se conservan y {isolated_mw:.1f} MW quedan en islas "
+            "sin energizar, porque su conexión entra después."
+            if isolated_mw
+            else "su generación se conserva."
+        )
         warnings.append(
             f"DISPATCH_BEFORE_FPO: el despacho programa {early_mw:.1f} MW en "
             f"{len(report.dispatched_early)} recursos cuyos equipos entran en operación "
-            f"después del {on} según PARATEC; su generación se conserva."
+            f"después del {on} según PARATEC; {outcome}"
+        )
+    late_demand = [
+        x for x in report.transfers if x.kind == "demand" and x.from_bus in late_frontier
+    ]
+    if late_demand:
+        warnings.append(
+            f"DEMAND_BEFORE_FPO: {sum(x.p_mw for x in late_demand):.1f} MW de demanda de "
+            f"{', '.join(sorted({x.from_bus for x in late_demand}))} se trasladan aunque su "
+            f"transformador de frontera entra en operación después del {on} según PARATEC."
         )
     case = StudyCase(
         case_id=case_id_for(inputs),

@@ -338,9 +338,14 @@ Tipos de patrón EARS: **[U]** Ubicuo · **[E]** Por evento (Cuando) · **[S]** 
   reactores, condensadores, SVC/STATCOM y unidades de generación.
   - Si la fecha es la misma del despacho, el equipo entra.
   - Si falta o no se puede leer, el equipo se mantiene y el reporte lo lista, agrupado por tipo.
-  - La generación despachada no se descarta: un recurso usa las unidades que ya operan y, si
-    ninguna opera todavía, las conserva todas; el reporte y una advertencia del caso muestran el
-    conflicto.
+  - La generación despachada no se descarta por la fecha de sus unidades: un recurso usa las que ya
+    operan y, si no bastan para la potencia programada (o ninguna opera todavía), las conserva
+    todas; el reporte y una advertencia del caso muestran el conflicto.
+  - Si la única frontera STR/SDL de una barra es un transformador posterior, su generación
+    despachada y su demanda se siguen trasladando a la barra de alta, con una advertencia.
+  - Si las líneas o transformadores posteriores dejan generación despachada en una isla sin
+    energizar (FR-016), el reporte y la advertencia DEBEN decir cuántos MW quedan fuera y por qué.
+  - En el cortocircuito no se mira el despacho (FR-062): toda unidad posterior queda excluida.
 
   Decidido por el usuario el 2026-12-31. El número sigue a los reservados por la spec 006.
 
