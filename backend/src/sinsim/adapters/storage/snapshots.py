@@ -121,6 +121,16 @@ class ParquetSnapshotRepository:
             tables["generators"] = self._with_machine_params_from_raw(
                 tables["generators"], snapshot_date
             )
+        if (
+            "ltc" not in tables["trafos2w"].columns
+            or "ltc" not in tables["trafos3w"].columns
+            or "maneuverable" not in tables["shunts"].columns
+        ):
+            tables["trafos2w"], tables["trafos3w"], tables["shunts"] = (
+                self._with_voltage_control_attrs_from_raw(
+                    tables["trafos2w"], tables["trafos3w"], tables["shunts"], snapshot_date
+                )
+            )
         return LoadedSnapshot(
             date=snapshot_date,
             manifest=manifest,
@@ -190,6 +200,40 @@ class ParquetSnapshotRepository:
             out[col] = out["unit_id"].map(lambda u, c=col: params.get(str(u), {}).get(c))
             out[col] = pd.to_numeric(out[col], errors="coerce")
         return out
+
+    def _with_voltage_control_attrs_from_raw(
+        self,
+        trafos2w: pd.DataFrame,
+        trafos3w: pd.DataFrame,
+        shunts: pd.DataFrame,
+        snapshot_date: date,
+    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+        """Añade `ltc` a los transformadores y `maneuverable` a los shunts (spec 005, research R7).
+
+        Mismo principio que `_with_machine_params_from_raw`: se derivan en memoria desde `raw/`,
+        sin escribir nada (constitución III.3 y III.4). `ltcFlag` nulo → `false`; reactor sin
+        `isManeuverable` → `false`; condensador → `true`.
+        """
+        raw_dir = self._dir(snapshot_date) / RAW_PARATEC
+        ltc = {
+            f"trafo:{to_text(r.get('elementName'))}": r.get("ltcFlag") is True
+            for r in self._raw_records(raw_dir, "*PowerTransformer*.json")
+        }
+        maneuverable = {
+            f"reactor:{to_text(r.get('elementName'))}": r.get("isManeuverable") in (1, True, "1")
+            for r in self._raw_records(raw_dir, "*Reactor*.json")
+        }
+        t2, t3, sh = trafos2w.copy(), trafos3w.copy(), shunts.copy()
+        for t in (t2, t3):
+            if "ltc" not in t.columns:
+                t["ltc"] = t["trafo_id"].map(lambda i: ltc.get(str(i), False)).astype(bool)
+        if "maneuverable" not in sh.columns:
+            sh["maneuverable"] = [
+                True if k == "capacitor" else maneuverable.get(str(i), False)
+                for i, k in zip(sh["shunt_id"], sh["kind"], strict=True)
+            ]
+            sh["maneuverable"] = sh["maneuverable"].astype(bool)
+        return t2, t3, sh
 
     @staticmethod
     def _raw_records(raw_dir: Path, pattern: str) -> list[dict[str, object]]:

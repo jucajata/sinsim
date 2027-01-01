@@ -16,6 +16,8 @@ Reglas (research R6, decisiones del usuario del 2026-10-20):
 - Un "Tridevanado" con solo dos devanados en `windingsList` (terciario de compensación no
   conectado) se modela como transformador de dos devanados.
 - "-" y "N/A" son parámetros faltantes (`missing_params`).
+- `ltc` (spec 005, research R7): `ltcFlag` de PARATEC, el cambiador opera bajo carga; `null` →
+  `false`. Solo un `ltc` lo mueve el control de tensión del modelo «controlado».
 """
 
 from __future__ import annotations
@@ -33,7 +35,15 @@ from sinsim.adapters.sources_to_pandapower.buses import (
     normalize_substation,
 )
 
-TAP_COLUMNS = ["tap_side", "tap_min", "tap_max", "tap_neutral", "tap_pos", "tap_step_percent"]
+TAP_COLUMNS = [
+    "tap_side",
+    "tap_min",
+    "tap_max",
+    "tap_neutral",
+    "tap_pos",
+    "tap_step_percent",
+    "ltc",
+]
 COMMON = ["state", "source_id", "imputed", "imputation_method", "missing_params"]
 COLUMNS_2W = [
     "trafo_id",
@@ -98,8 +108,9 @@ def tap_fields(rec: Mapping[str, Any], windings: list[tuple[float, float]]) -> d
     tap_min, tap_max, neutral = (
         to_float(rec.get(k)) for k in ("lowStep", "highStep", "normalStep")
     )
+    ltc = rec.get("ltcFlag") is True
     if step is None or tap_min is None or tap_max is None or neutral is None:
-        return dict.fromkeys(TAP_COLUMNS)
+        return {**dict.fromkeys(TAP_COLUMNS), "ltc": False}
     low_u, high_u = to_float(rec.get("lowStepU")), to_float(rec.get("highStepU"))
     sign = -1.0 if (low_u is not None and high_u is not None and low_u > high_u) else 1.0
     side = "hv"
@@ -114,6 +125,7 @@ def tap_fields(rec: Mapping[str, Any], windings: list[tuple[float, float]]) -> d
         "tap_neutral": int(neutral),
         "tap_pos": int(neutral),
         "tap_step_percent": sign * step,
+        "ltc": ltc,
     }
 
 

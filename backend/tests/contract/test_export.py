@@ -113,3 +113,39 @@ def test_api_export_and_topology(app_context):
     node_ids = {n["id"] for n in t["nodes"]}
     assert all(e["source"] in node_ids and e["target"] in node_ids for e in t["edges"])
     assert client.get("/api/runs/00000000-0000-0000-0000-000000000000/export").status_code == 404
+
+
+def test_export_voltage_control_files_and_metadata(case_and_run):
+    """Spec 005, T520: `control.csv`, columnas nuevas y metadatos del control."""
+    built, run = case_and_run
+    files = export_files(built.case, run, "x")
+    header = files["control.csv"].decode("utf-8").splitlines()[0].split(",")
+    assert header == [
+        "etapa",
+        "elemento",
+        "estado_final",
+        "valor_inicial",
+        "valor_final",
+        "barra",
+        "vm_pu_disparo",
+        "bloqueado",
+        "motivo",
+    ]
+    gens = list(csv.DictReader(io.StringIO(files["generadores.csv"].decode("utf-8"))))
+    assert {"vm_pu_setpoint", "q_min_mvar", "q_max_mvar", "at_q_limit"} <= set(gens[0])
+    trafos = list(csv.DictReader(io.StringIO(files["transformadores.csv"].decode("utf-8"))))
+    assert "tap_pos" in trafos[0]
+    meta = json.loads(files[METADATA_FILE])
+    assert meta["voltage_model"] == "controlado"
+    assert meta["control_status"] in ("cerrado", "sin_cerrar")
+    assert {"step_ups_curated", "q_limits_imputed", "tap_side_corrected"} <= set(
+        meta["quality_summary"]
+    )
+
+
+def test_control_csv_is_header_only_for_simple_model(case_and_run):
+    from sinsim.domain.entities import ControlReport
+
+    built, run = case_and_run
+    simple = run.model_copy(update={"control": ControlReport(status="no_aplica", iterations=1)})
+    assert export_files(built.case, simple, "x")["control.csv"].decode().count("\n") == 1

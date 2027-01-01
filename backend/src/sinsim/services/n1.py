@@ -52,6 +52,8 @@ from sinsim.services.diagnostics import diagnose
 from sinsim.services.islands import detect_and_isolate
 from sinsim.services.run_flow import bus_vm_nominal, solver_settings, subareas_of
 from sinsim.services.scrape import internal_problem, problem_of
+from sinsim.services.step_ups import FLOW_TRAFO_PREFIX
+from sinsim.services.voltage_control import apply_control_state
 
 log = logging.getLogger("sinsim.n1")
 
@@ -336,6 +338,25 @@ def require_base(run: Run) -> None:
         )
 
 
+N1_CONTROL_WARNING = (
+    "Los condensadores, reactores, taps y consignas quedan en el estado de control del caso base: "
+    "cada contingencia se evalúa antes de la acción del operador (S37, spec 005)."
+)
+
+
+def with_control_state(run: Run, net_json: str) -> tuple[str, list[str]]:
+    """Red del caso con el estado de control de la ejecución base (FR-086, S37).
+
+    Returns:
+        `(net_json, advertencias)`; sin control (DC, modelo simple o 0.7.x) la red no cambia.
+    """
+    if run.control is None or run.control.status == "no_aplica":
+        return net_json, []
+    net = pp.from_json_string(net_json)
+    apply_control_state(net, run.control)
+    return pp.to_json(net), [N1_CONTROL_WARNING]
+
+
 def analyze(
     run: Run,
     net_json: str,
@@ -368,8 +389,17 @@ def analyze(
     )
     bands, limit = cfg.config.voltage_bands(), cfg.config.loading_limit()
     settings = solver_settings(cfg).model_dump()
+    # Spec 005 (FR-086, S37): el N-1 parte del estado de control de la ejecución base y no
+    # repite el control en cada contingencia.
+    net_json, warnings = with_control_state(run, net_json)
     todo = (
-        list(outages) if outages is not None else enumerate_outages(pp.from_json_string(net_json))
+        list(outages)
+        if outages is not None
+        else [
+            o
+            for o in enumerate_outages(pp.from_json_string(net_json))
+            if not o.element_id.startswith(FLOW_TRAFO_PREFIX)
+        ]
     )
     total = len(todo)
     report: ProgressCallback = progress or (lambda _d, _t: None)
@@ -409,6 +439,7 @@ def analyze(
         voltage=rank_voltage(results),
         isolation=rank_isolation(results),
         unsolved=unsolved_rows(results),
+        warnings=warnings,
     )
 
 

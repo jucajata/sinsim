@@ -11,6 +11,14 @@ const GROUPS: { kind: Violation["kind"]; title: string; testId: string }[] = [
   { kind: "sobrecarga", title: "Líneas y transformadores con cargabilidad mayor al 100 %", testId: "violations-overload" },
 ];
 
+const CAUSE_LABEL: Record<NonNullable<Violation["cause"]>, string> = {
+  extremo_radial: "extremo radial",
+  generacion_en_limite: "generación cercana en su límite de Q",
+  control_sin_cerrar: "control sin cerrar",
+  equipo_bloqueado: "equipo de control bloqueado cerca",
+  sin_causa_identificada: "sin causa identificada",
+};
+
 function fmtValue(v: Violation): string {
   return v.unit === "pu" ? `${fmtNum(v.value, 3)} pu` : `${fmtNum(v.value, 1)} %`;
 }
@@ -57,6 +65,7 @@ export function ViolationsReport({ run }: Props): JSX.Element | null {
                         <th className="num">Valor</th>
                         <th className="num">Límite</th>
                         <th className="num">Desviación</th>
+                        {g.kind !== "sobrecarga" && <th>Causa probable</th>}
                         <th>Fuente</th>
                       </tr>
                     </thead>
@@ -70,6 +79,7 @@ export function ViolationsReport({ run }: Props): JSX.Element | null {
                           </td>
                           <td className="num">{fmtLimit(v)}</td>
                           <td className="num">{fmtDeviation(v)}</td>
+                          {g.kind !== "sobrecarga" && <td>{v.cause ? CAUSE_LABEL[v.cause] : "—"}</td>}
                           <td>{v.source}</td>
                         </tr>
                       ))}

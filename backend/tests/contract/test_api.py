@@ -157,3 +157,28 @@ def test_large_responses_are_gzip_compressed_when_accepted(client: TestClient):
     assert (
         r.json()["type"] == "FeatureCollection"
     )  # el cliente lo descomprime de forma transparente
+
+
+def test_voltage_model_fields_in_case_and_run(client: TestClient, app_context):
+    """Spec 005, T521: la calidad trae el modelo de tensión y la ejecución su control."""
+    case = client.post("/api/cases", json={"snapshot_date": "2026-10-20", "period": 19}).json()
+    q = case["quality"]
+    assert q["voltage_model"] == "controlado"
+    assert {"step_ups", "q_limits_imputed", "tap_side_corrected"} <= set(q)
+    run = client.post(f"/api/cases/{case['case_id']}/runs", json={"flow_type": "ac"}).json()
+    assert run["control"]["status"] in ("cerrado", "sin_cerrar")
+    assert "control_status" in run["result"]["summary"]
+    dc = client.post(f"/api/cases/{case['case_id']}/runs", json={"flow_type": "dc"}).json()
+    assert dc["control"] is None
+
+
+def test_run_from_0_7_without_control_still_served(client: TestClient, app_context):
+    import json
+
+    from sinsim.domain.entities import Run
+
+    demo = Path(__file__).resolve().parents[3] / "cases" / "demo" / "runs"
+    old = Run.model_validate(json.loads(next(demo.glob("*.json")).read_text(encoding="utf-8")))
+    app_context.cases.save_run(old)
+    r = client.get(f"/api/runs/{old.run_id}")
+    assert r.status_code == 200 and r.json()["control"] is None

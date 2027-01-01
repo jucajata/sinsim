@@ -41,6 +41,7 @@ from sinsim.domain.errors import DomainError
 from sinsim.domain.ports import CaseRepository, EquivalenceRepository
 from sinsim.observability import log_event
 from sinsim.services.build_case import apply_aliases, frontier_map
+from sinsim.services.step_ups import FLOW_BUS_SUFFIX, FLOW_TRAFO_PREFIX, lv_side, step_up_row
 
 log = logging.getLogger("sinsim.sc")
 
@@ -68,56 +69,6 @@ def _bus_index(net: pp.pandapowerNet) -> dict[str, int]:
     return {str(name): int(idx) for idx, name in net.bus["name"].items()}
 
 
-def _step_up_row(trafo_id: str, t2: pd.DataFrame, t3: pd.DataFrame) -> tuple[pd.Series, str] | None:
-    hit = t2[t2["trafo_id"] == trafo_id]
-    if not hit.empty:
-        return hit.iloc[0], "2w"
-    hit = t3[t3["trafo_id"] == trafo_id]
-    if not hit.empty:
-        return hit.iloc[0], "3w"
-    return None
-
-
-def _positive_or_zero(value: object) -> float:
-    """Pérdidas de cobre faltantes (NaN/None) valen 0 en la red de cortocircuito."""
-    try:
-        v = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return 0.0
-    return v if v == v and v > 0 else 0.0
-
-
-def _lv_side(row: pd.Series, kind: str, rated_u: float | None) -> tuple[float, float, float, float]:
-    """`(vn_lv_kv, sn_mva, vk_percent, vkr_percent)` del par alta–baja del elevador.
-
-    En un tridevanado se usa el devanado por debajo de 57,5 kV más cercano a `ratedU` (o el más
-    bajo) y la impedancia del par alta–ese devanado según la convención de pandapower.
-    """
-    if kind == "2w":
-        return (
-            float(row["vn_lv_kv"]),
-            float(row["sn_mva"]),
-            float(row["vk_percent"]),
-            _positive_or_zero(row.get("vkr_percent")),
-        )
-    options: list[tuple[float, str]] = []
-    for side in ("mv", "lv"):
-        v = float(row[f"vn_{side}_kv"])
-        if v < rules.SDL_MAX_KV:
-            options.append((v, side))
-    if not options:
-        options = [(float(row["vn_lv_kv"]), "lv")]
-    if rated_u is not None:
-        v, side = min(options, key=lambda o: abs(o[0] - rated_u))
-    else:
-        v, side = min(options)
-    # Convención de pandapower para 3 devanados: vk_hv = HV–MV, vk_mv = MV–LV, vk_lv = HV–LV.
-    pair = "hv" if side == "mv" else "lv"
-    sn = float(min(row["sn_hv_mva"], row[f"sn_{side}_mva"]))
-    vkr = _positive_or_zero(row.get(f"vkr_{pair}_percent"))
-    return v, sn, float(row[f"vk_{pair}_percent"]), vkr
-
-
 def build_sc_net(
     net_json: str,
     snapshot: LoadedSnapshot,
@@ -129,13 +80,20 @@ def build_sc_net(
     """Red de cortocircuito derivada del caso (research R3; FR-064 a FR-068)."""
     sc_cfg = cfg.config.shortcircuit
     net = pp.from_json_string(net_json)
-    n_case_buses = len(net.bus)
     tables, _ = apply_aliases(snapshot.tables, equivalences.substation_aliases(on))
     frontier = frontier_map(
         tables.buses, tables.trafos2w, tables.trafos3w, cfg.config.network.min_vn_kv
     )
     units = tables.generators
     units = units[units["state"] == IN_OPERATION]
+    # Los elevadores del flujo (spec 005) no entran: el cortocircuito crea los suyos por unidad
+    # y con toda la generación en servicio (FR-087, research R8).
+    flow_trafos = net.trafo.index[net.trafo["name"].astype(str).str.startswith(FLOW_TRAFO_PREFIX)]
+    net.trafo.drop(flow_trafos, inplace=True)
+    flow_buses = net.bus.index[net.bus["name"].astype(str).str.endswith(FLOW_BUS_SUFFIX)]
+    net.gen.drop(net.gen.index[net.gen["bus"].isin(flow_buses)], inplace=True)
+    net.bus.drop(flow_buses, inplace=True)
+    n_case_buses = len(net.bus)
     built = _Built(net=net, n_case_buses=n_case_buses)
     by_name = _bus_index(net)
 
@@ -211,12 +169,12 @@ def build_sc_net(
 
         equivalence = equivalences.step_up(unit_id, on)
         step = (
-            _step_up_row(equivalence.trafo_id, tables.trafos2w, tables.trafos3w)
+            step_up_row(equivalence.trafo_id, tables.trafos2w, tables.trafos3w)
             if equivalence
             else None
         )
         rated_u = rules._positive(u.get("vn_gen_kv"))
-        lv_kv = _lv_side(step[0], step[1], rated_u)[0] if step else None
+        lv_kv = lv_side(step[0], step[1], rated_u)[0] if step else None
         params = rules.source_parameters(
             {str(k): v for k, v in u.items()}, medians, step_up_lv_kv=lv_kv, bus_kv=bus_kv, rg=rg
         )
@@ -233,7 +191,7 @@ def build_sc_net(
             if trafo_id in gen_bus_by_trafo:
                 gen_bus, trafo_idx = gen_bus_by_trafo[trafo_id]
             else:
-                v_lv, sn_t, vk, vkr = _lv_side(row, kind, rated_u)
+                v_lv, sn_t, vk, vkr = lv_side(row, kind, rated_u)
                 gen_bus = int(
                     pp.create_bus(net, vn_kv=v_lv, name=f"sc:{unit_id}", type="b", in_service=True)
                 )

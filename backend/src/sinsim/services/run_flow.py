@@ -21,6 +21,7 @@ from sinsim.domain.entities import (
     LABEL_DC,
     BranchResult,
     BusResult,
+    ControlReport,
     Diagnostics,
     FlowType,
     GeneratorResult,
@@ -35,6 +36,8 @@ from sinsim.domain.entities import (
 from sinsim.domain.limits import branch_overload, bus_violation, limit_infos
 from sinsim.domain.violations import violations_report
 from sinsim.services.diagnostics import diagnose
+from sinsim.services.step_ups import FLOW_BUS_SUFFIX, FLOW_TRAFO_PREFIX
+from sinsim.services.voltage_control import run_controlled, violation_causes
 
 
 def solver_settings(cfg: LoadedConfig) -> SolverSettings:
@@ -88,6 +91,7 @@ def run_flow(
         *,
         result: RunResult | None = None,
         diagnostics: Diagnostics | None = None,
+        control: ControlReport | None = None,
     ) -> Run:
         return Run(
             run_id=run_id,
@@ -99,38 +103,58 @@ def run_flow(
             trace=trace,
             diagnostics=diagnostics,
             result=result,
+            control=control,
             created_at=datetime.now(UTC),
         )
 
     if flow_type == "dc":
         pp.rundcpp(net, check_connectivity=True, numba=False)
         return make("convergio", result=_result(net, case, cfg, dc=True))
+    solver: dict[str, Any] = {
+        "algorithm": settings.algorithm,
+        "max_iteration": settings.max_iteration,
+        "tolerance_mva": settings.tolerance_mva,
+        "enforce_q_lims": settings.enforce_q_lims,
+        "distributed_slack": settings.distributed_slack,
+        "calculate_voltage_angles": True,
+        "check_connectivity": True,
+        "v_debug": True,
+    }
+    if cfg.config.voltage.model == "controlado":
+        # Spec 005: control de tensión alrededor del flujo (FR-079 a FR-082).
+        try:
+            control = run_controlled(net, cfg, solver)
+        except pp.LoadflowNotConverged as exc:
+            return make("no_convergio", diagnostics=diagnose(net, exc))
+        result = _result(net, case, cfg, dc=False, control=control)
+        return make("convergio", result=result, control=control)
     try:
-        pp.runpp(
-            net,
-            algorithm=settings.algorithm,
-            init=settings.init,
-            max_iteration=settings.max_iteration,
-            tolerance_mva=settings.tolerance_mva,
-            enforce_q_lims=settings.enforce_q_lims,
-            distributed_slack=settings.distributed_slack,
-            calculate_voltage_angles=True,
-            check_connectivity=True,
-            v_debug=True,
-            numba=False,  # numba no es dependencia; sin esto pandapower avisa en cada proceso
-        )
+        # numba no es dependencia; sin `numba=False` pandapower avisa en cada proceso.
+        pp.runpp(net, init=settings.init, numba=False, **solver)
     except pp.LoadflowNotConverged as exc:
         return make("no_convergio", diagnostics=diagnose(net, exc))
-    return make("convergio", result=_result(net, case, cfg, dc=False))
+    simple = ControlReport(status="no_aplica", iterations=1)
+    return make(
+        "convergio", result=_result(net, case, cfg, dc=False, control=simple), control=simple
+    )
 
 
-def _result(net: pp.pandapowerNet, case: StudyCase, cfg: LoadedConfig, *, dc: bool) -> RunResult:
+def _result(
+    net: pp.pandapowerNet,
+    case: StudyCase,
+    cfg: LoadedConfig,
+    *,
+    dc: bool,
+    control: ControlReport | None = None,
+) -> RunResult:
     bands = cfg.config.voltage_bands()
     loading = cfg.config.loading_limit()
     bus_name = net.bus.name.to_dict()
     bus_subarea = subareas_of(net)
     buses: list[BusResult] = []
     for idx, (vm_pu, nominal, vm_kv) in bus_vm_nominal(net).items():
+        if str(bus_name[idx]).endswith(FLOW_BUS_SUFFIX):
+            continue  # barras de terminal de los elevadores del flujo (spec 005)
         buses.append(
             BusResult(
                 bus_id=str(bus_name[idx]),
@@ -159,10 +183,11 @@ def _result(net: pp.pandapowerNet, case: StudyCase, cfg: LoadedConfig, *, dc: bo
         for idx, row in res.iterrows():
             if not table.at[idx, "in_service"] or pd.isna(row[pf]):
                 continue
+            element = str(table.at[idx, "name"])
             out.append(
                 BranchResult(
-                    element_id=str(table.at[idx, "name"]),
-                    kind=kind,  # type: ignore[arg-type]
+                    element_id=element,
+                    kind="elevador" if element.startswith(FLOW_TRAFO_PREFIX) else kind,  # type: ignore[arg-type]
                     from_bus=str(bus_name[table.at[idx, fb]]),
                     to_bus=str(bus_name[table.at[idx, tb]]),
                     p_from_mw=float(row[pf]),
@@ -176,6 +201,7 @@ def _result(net: pp.pandapowerNet, case: StudyCase, cfg: LoadedConfig, *, dc: bo
                     overload=branch_overload(_nz(row.loading_percent), loading),
                     subarea_from=bus_subarea.get(table.at[idx, fb]),
                     subarea_to=bus_subarea.get(table.at[idx, tb]),
+                    tap_pos=_tap_pos(table, idx),
                 )
             )
         return out
@@ -217,6 +243,7 @@ def _result(net: pp.pandapowerNet, case: StudyCase, cfg: LoadedConfig, *, dc: bo
         "i_hv_ka",
     )
 
+    at_limit = {h.gen_id for h in control.generators_at_q_limit} if control else set()
     gens: list[GeneratorResult] = []
     for idx, row in net.res_gen.iterrows():
         if not net.gen.at[idx, "in_service"] or pd.isna(row.p_mw):
@@ -232,6 +259,10 @@ def _result(net: pp.pandapowerNet, case: StudyCase, cfg: LoadedConfig, *, dc: bo
                 p_mw=float(row.p_mw),
                 q_mvar=_nz(row.q_mvar),
                 slack_adjust_mw=float(row.p_mw) - scheduled,
+                vm_pu_setpoint=None if dc else float(net.gen.at[idx, "vm_pu"]),
+                q_min_mvar=_opt(net.gen.at[idx, "min_q_mvar"]),
+                q_max_mvar=_opt(net.gen.at[idx, "max_q_mvar"]),
+                at_q_limit=name in at_limit,
             )
         )
     p_gen = (
@@ -251,9 +282,47 @@ def _result(net: pp.pandapowerNet, case: StudyCase, cfg: LoadedConfig, *, dc: bo
         limits=limit_infos(bands, loading),
         warnings=list(case.warnings)
         + (["La aproximación DC no calcula tensiones, reactiva ni pérdidas."] if dc else []),
-        violations=violations_report(buses, lines + trafos, bands, loading),
+        violations=_with_causes(
+            violations_report(buses, lines + trafos, bands, loading),
+            net,
+            control,
+            cfg.config.voltage.setpoint_search_hops,
+        ),
+        n_switched_shunts=len(control.switched_shunts) if control else 0,
+        n_tap_changes=len(control.tap_changes) if control else 0,
+        n_setpoints_changed=len(control.setpoints) if control else 0,
+        n_gen_at_q_limit=len(control.generators_at_q_limit) if control else 0,
+        control_status=control.status if control else None,
     )
     return RunResult(buses=buses, lines=lines, trafos=trafos, generators=gens, summary=summary)
+
+
+def _opt(value: object) -> float | None:
+    try:
+        v = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(v) else v
+
+
+def _tap_pos(table: pd.DataFrame, idx: Any) -> float | None:
+    if "tap_pos" not in table.columns:
+        return None
+    return _opt(table.at[idx, "tap_pos"])
+
+
+def _with_causes(
+    violations: list[Any], net: pp.pandapowerNet, control: ControlReport | None, hops: int
+) -> list[Any]:
+    """Pone la causa probable a las violaciones de tensión del modelo controlado (FR-083)."""
+    if control is None or control.status == "no_aplica":
+        return violations
+    voltage = [v.element for v in violations if v.kind != "sobrecarga"]
+    causes = violation_causes(net, control, voltage, hops)
+    return [
+        v.model_copy(update={"cause": causes.get(v.element)}) if v.kind != "sobrecarga" else v
+        for v in violations
+    ]
 
 
 def bus_vm_nominal(net: pp.pandapowerNet) -> dict[int, tuple[float, float, float]]:

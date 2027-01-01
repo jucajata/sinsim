@@ -13,6 +13,7 @@ from sinsim.api.routers.snapshots import ctx_of
 from sinsim.api.schemas import RunRequest
 from sinsim.domain.entities import Run
 from sinsim.services.run_flow import run_flow, subareas_of
+from sinsim.services.step_ups import FLOW_BUS_SUFFIX, FLOW_TRAFO_PREFIX
 
 router = APIRouter(tags=["runs"])
 
@@ -44,6 +45,13 @@ def get_topology(run_id: str, request: Request) -> dict[str, list[dict[str, Any]
     ctx = ctx_of(request)
     run = ctx.cases.get_run(run_id)
     net = pp.from_json_string(ctx.cases.get_net_json(run.case_id))
+    # Spec 005 (F13): las barras de terminal y los elevadores del flujo no se dibujan; la
+    # generación se muestra en la barra de alta.
+    term_to_hv = {
+        str(net.bus.at[t.lv_bus, "name"]): str(net.bus.at[t.hv_bus, "name"])
+        for _, t in net.trafo.iterrows()
+        if str(t["name"]).startswith(FLOW_TRAFO_PREFIX)
+    }
     vm: dict[str, float] = {}
     violation: dict[str, str | None] = {}
     loading: dict[str, float] = {}
@@ -73,9 +81,10 @@ def get_topology(run_id: str, request: Request) -> dict[str, list[dict[str, Any]
                 "ql_mvar": br.ql_mvar,
             }
         for g in run.result.generators:
-            gen_p[g.bus] = gen_p.get(g.bus, 0.0) + g.p_mw
-            gen_q[g.bus] = gen_q.get(g.bus, 0.0) + g.q_mvar
-            slack[g.bus] = slack.get(g.bus, 0.0) + g.slack_adjust_mw
+            bus = term_to_hv.get(g.bus, g.bus)
+            gen_p[bus] = gen_p.get(bus, 0.0) + g.p_mw
+            gen_q[bus] = gen_q.get(bus, 0.0) + g.q_mvar
+            slack[bus] = slack.get(bus, 0.0) + g.slack_adjust_mw
     name = net.bus.name.to_dict()
     loads = _loads_by_bus(net, name)
     subarea = subareas_of(net)
@@ -103,6 +112,7 @@ def get_topology(run_id: str, request: Request) -> dict[str, list[dict[str, Any]
             **loads.get(str(name[i]), _NO_LOAD),
         }
         for i, row in net.bus.iterrows()
+        if not str(name[i]).endswith(FLOW_BUS_SUFFIX)
     ]
     edges: list[dict[str, Any]] = []
     for _, row in net.line.iterrows():
@@ -118,6 +128,8 @@ def get_topology(run_id: str, request: Request) -> dict[str, list[dict[str, Any]
             )
         )
     for _, row in net.trafo.iterrows():
+        if str(row["name"]).startswith(FLOW_TRAFO_PREFIX):
+            continue
         edges.append(
             _edge(
                 str(row["name"]),

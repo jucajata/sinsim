@@ -7,6 +7,10 @@ Convención de pandapower para `shunt.q_mvar` (constitución III.1): **positivo 
 La compensación **serie** (condensadores serie, SSSC) no se modela en esta feature; se
 conserva en la tabla con `modeled = False` y el motivo, para el reporte de calidad.
 Los SVC y STATCOM (derivación) se modelan como fuentes de reactiva (D-6) en `net_builder`.
+
+`maneuverable` (spec 005, research R7): un reactor es maniobrable si PARATEC publica
+`isManeuverable = 1`; los condensadores de derivación no traen el campo y se tratan como
+maniobrables, porque la regulación los nombra como acción de control (RUR art. 7.1.5.5.8.1).
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ SHUNT_COLUMNS = [
     "vn_kv",
     "q_mvar",
     "kind",
+    "maneuverable",
     "modeled",
     "reason",
     "state",
@@ -89,6 +94,7 @@ def parse_shunts(
                 "vn_kv": kv,
                 "q_mvar": q,
                 "kind": "reactor",
+                "maneuverable": rec.get("isManeuverable") in (1, True, "1"),
                 "modeled": not series and not missing,
                 "reason": "compensación serie" if series else None,
                 "state": to_text(rec.get("elementState")),
@@ -113,6 +119,7 @@ def parse_shunts(
                 "vn_kv": kv,
                 "q_mvar": -q if q is not None else None,
                 "kind": "capacitor",
+                "maneuverable": True,
                 "modeled": not series and not missing,
                 "reason": "compensación serie" if series else None,
                 "state": to_text(rec.get("elementState")),

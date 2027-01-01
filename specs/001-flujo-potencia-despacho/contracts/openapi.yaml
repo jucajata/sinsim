@@ -236,6 +236,10 @@ components:
         islands: {type: array, items: {type: object}}
         buses_without_coordinates: {type: array, items: {type: string}, description: "Barras del modelo sin coordenadas en PARATEC (FR-035)"}
         buses_without_subarea: {type: array, items: {type: string}, description: "Barras del modelo cuya subestación no tiene subárea en PARATEC (FR-034)"}
+        voltage_model: {type: string, enum: [controlado, simple], description: "Modelo de tensión del caso (spec 005); los casos de la 0.7.x son «simple»"}
+        step_ups: {type: array, items: {type: object}, description: "Elevadores del flujo: StepUpUse (spec 005, contracts/openapi-voltage.yaml)"}
+        q_limits_imputed: {type: array, items: {type: object}, description: "Límites de Q imputados: QLimitImputation (spec 005)"}
+        tap_side_corrected: {type: array, items: {type: string}, description: "Transformadores cuyo lado del tap «mv» se corrigió (spec 005, FR-081)"}
         balance:
           type: object
           properties:
@@ -276,4 +280,15 @@ components:
             worst_buses: {type: array, items: {type: object, properties: {bus: {type: string}, mismatch_mva: {type: number}}}}
         result:
           type: [object, "null"]
-          description: RunResult (data-model.md §7); es null si status = no_convergio
+          description: >-
+            RunResult (data-model.md §7); es null si status = no_convergio. Desde la spec 005,
+            GeneratorResult suma vm_pu_setpoint, q_min_mvar, q_max_mvar y at_q_limit; BranchResult,
+            tap_pos (y kind «elevador»); Violation, cause; ResultSummary, n_switched_shunts,
+            n_tap_changes, n_setpoints_changed, n_gen_at_q_limit y control_status
+            (specs/005-modelo-tension-reactiva/contracts/openapi-voltage.yaml).
+        control:
+          type: [object, "null"]
+          description: >-
+            ControlReport del modelo de tensión (spec 005, data-model §5); null en DC y en
+            ejecuciones de la 0.7.x. Esquema completo en
+            specs/005-modelo-tension-reactiva/contracts/openapi-voltage.yaml.

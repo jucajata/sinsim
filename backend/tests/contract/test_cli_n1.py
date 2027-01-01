@@ -44,13 +44,16 @@ def test_n1_writes_the_four_csv_and_metadata(ctx, tmp_path: Path):
 
 
 def test_default_output_folder_and_explicit_dispatch_date(ctx, tmp_path: Path, monkeypatch):
+    # Periodo 19: con el modelo de tensión controlado (spec 005) el periodo 7 de las fixtures, cuya
+    # tabla de demanda es anterior a la curación de la 0.7.1, no converge con límites de Q finitos.
+    # La prueba solo verifica la carpeta por defecto y la fecha de despacho explícita.
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(
         cli.app,
-        ["n1", "--fecha", "2026-10-20", "--periodo", "7", "--fecha-despacho", "2026-10-20"],
+        ["n1", "--fecha", "2026-10-20", "--periodo", "19", "--fecha-despacho", "2026-10-20"],
     )
     assert result.exit_code == 0, result.output
-    assert (tmp_path / "n1-2026-10-20-p07" / "n1_cargabilidad.csv").exists()
+    assert (tmp_path / "n1-2026-10-20-p19" / "n1_cargabilidad.csv").exists()
 
 
 def test_json_output_is_a_valid_analysis(ctx, tmp_path: Path):

@@ -22,10 +22,12 @@ import pandapower as pp
 import pandas as pd
 
 from sinsim.adapters.sources_to_pandapower.buses import canonical_bus_id, level_for
+from sinsim.adapters.sources_to_pandapower.generators import q_max_mvar
 from sinsim.adapters.sources_to_pandapower.lines import far_end_from_name
 from sinsim.adapters.sources_to_pandapower.net_builder import ModelTables, build_net
 from sinsim.config import LoadedConfig
 from sinsim.domain import physical_checks
+from sinsim.domain import voltage_control as vrules
 from sinsim.domain.balance import compute_balance
 from sinsim.domain.case_hash import case_id_for
 from sinsim.domain.constants import F_HZ, PERIODS_PER_DAY, S_BASE_MVA
@@ -36,8 +38,11 @@ from sinsim.domain.entities import (
     ImputedValue,
     LoadedSnapshot,
     NotModeled,
+    QLimitImputation,
     QualityReport,
     SnapshotTables,
+    StepUpKind,
+    StepUpUse,
     StudyCase,
     Transfer,
     UnlocatedDemand,
@@ -47,6 +52,7 @@ from sinsim.domain.errors import DomainError
 from sinsim.domain.ports import CaseRepository, EquivalenceRepository, SubstationCoord
 from sinsim.services import islands as islands_service
 from sinsim.services.snapshots import require_operating_point
+from sinsim.services.step_ups import FLOW_BUS_SUFFIX, FLOW_TRAFO_PREFIX, lv_side, step_up_row
 
 IN_OPERATION = "Operación"
 IMPUTATION_METHOD = "mediana de elementos del mismo tipo y nivel de tensión en el snapshot"
@@ -491,6 +497,277 @@ def _locate_generation(
     return gens_df, pd.DataFrame(sgen_rows), p_total, p_located, splits
 
 
+# --- Modelo de tensión «controlado» (spec 005) -------------------------------------
+
+CENTRAL_DISPATCH = "Despachada Centralmente"
+
+
+@dataclass
+class _VoltageModelOut:
+    gens: pd.DataFrame
+    step_ups: pd.DataFrame
+    step_up_uses: list[StepUpUse]
+    q_imputed: list[QLimitImputation]
+
+
+def _cos_phi(value: object, default: float) -> tuple[float, bool]:
+    """Cos φ publicado en (0, 1], o el de configuración (`True` si se usó el de configuración)."""
+    try:
+        v = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default, True
+    return (v, False) if 0 < v <= 1 else (default, True)
+
+
+def _curated_step_up_params(
+    units: pd.DataFrame,
+    equivalences: EquivalenceRepository,
+    on: date,
+    t2: pd.DataFrame,
+    t3: pd.DataFrame,
+) -> dict[str, tuple[str, tuple[float, float, float, float]]]:
+    """`unit_id → (trafo_id, (vn_lv, sn, vk, vkr))` de los elevadores curados (FR-077)."""
+    out: dict[str, tuple[str, tuple[float, float, float, float]]] = {}
+    for _, u in units.iterrows():
+        eq = equivalences.step_up(str(u.unit_id), on)
+        if eq is None or not eq.curated:
+            continue
+        row = step_up_row(eq.trafo_id, t2, t3)
+        if row is None:
+            continue
+        rated = u.get("vn_gen_kv")
+        rated_u = float(rated) if isinstance(rated, int | float) and rated == rated else None
+        params = lv_side(row[0], row[1], rated_u)
+        if params[1] > 0 and params[2] > 0:
+            out[str(u.unit_id)] = (eq.trafo_id, params)
+    return out
+
+
+def _controlled_generation(
+    gens: pd.DataFrame,
+    gens_src: pd.DataFrame,
+    equivalences: EquivalenceRepository,
+    on: date,
+    t2: pd.DataFrame,
+    t3: pd.DataFrame,
+    cfg: LoadedConfig,
+) -> _VoltageModelOut:
+    """Unidades en línea, límites de Q y elevador de cada generador (FR-076 a FR-078, S32–S35).
+
+    - Límites de Q: los publicados se conservan; si faltan, se imputan con P máx y cos φ de las
+      unidades en línea (S32), para toda planta, despachada centralmente o no (S33).
+    - Elevador: el curado de `elevadores.csv` para todo recurso que lo tenga (F1); genérico
+      (S35) para los despachados centralmente sin curado; «mixto» si solo parte de las unidades
+      en línea tiene curado. Las plantas menores sin curado quedan en su barra de alta.
+    """
+    vcfg = cfg.config.voltage
+    units = gens_src[gens_src["state"] == IN_OPERATION]
+    by_unit = units.set_index("unit")
+    curated = _curated_step_up_params(units, equivalences, on, t2, t3)
+    sample = [
+        vrules.CuratedStepUp(sn_mva=p[1], vk_percent=p[2], vkr_percent=p[3], vn_lv_kv=p[0])
+        for _, p in {tid: params for tid, params in curated.values()}.items()
+    ]
+    out = gens.copy()
+    for col, default in (
+        ("terminal_bus", None),
+        ("step_up_kind", None),
+        ("units_online", 0),
+        ("q_min_method", "publicado"),
+        ("q_max_method", "publicado"),
+    ):
+        out[col] = default
+    step_rows: list[dict[str, Any]] = []
+    uses: list[StepUpUse] = []
+    imputed: list[QLimitImputation] = []
+    for i, g in out.iterrows():
+        us = by_unit.loc[[u for u in g.units if u in by_unit.index]].reset_index()
+        us = us.assign(_p=us.p_max_mw.fillna(0.0)).sort_values(
+            ["_p", "unit"], ascending=[False, True]
+        )
+        n_on = vrules.units_online(float(g.p_mw), list(us._p))
+        on_units = us.head(max(n_on, 1)) if len(us) else us
+        out.at[i, "units_online"] = len(on_units)
+        # Límites de Q (S32, S33).
+        if pd.isna(g.min_q_mvar) or pd.isna(g.max_q_mvar):
+            q_units: list[float] = []
+            used_default = False
+            cos_used: list[float] = []
+            for _, u in on_units.iterrows():
+                cphi, dflt = _cos_phi(u.get("cos_phi"), vcfg.cos_phi_default)
+                used_default |= dflt
+                cos_used.append(cphi)
+                pmax = float(u.p_max_mw) if pd.notna(u.p_max_mw) else float(g.p_mw) / max(n_on, 1)
+                q_units.append(q_max_mvar(pmax, cphi))
+            if not q_units:
+                cphi, used_default = vcfg.cos_phi_default, True
+                cos_used = [cphi]
+                q_units = [q_max_mvar(float(g.p_mw), cphi)]
+            q_min, q_max, method = vrules.impute_q_limits(q_units, used_default, vcfg.q_min_ratio)
+            if pd.isna(g.max_q_mvar):
+                out.at[i, "max_q_mvar"] = q_max
+                out.at[i, "q_max_method"] = method
+            else:
+                q_max = float(g.max_q_mvar)
+            if pd.isna(g.min_q_mvar):
+                out.at[i, "min_q_mvar"] = q_min
+                out.at[i, "q_min_method"] = method
+            else:
+                q_min = float(g.min_q_mvar)
+            out.at[i, "q_source"] = (
+                f"imputado ({method}): Q máx = Σ P máx · tan(arccos cos φ), Q mín = "
+                f"{vcfg.q_min_ratio:g} · Q máx (S32, S33)"
+            )
+            imputed.append(
+                QLimitImputation(
+                    gen_id=str(g.gen_id),
+                    q_min_mvar=q_min,
+                    q_max_mvar=q_max,
+                    method=method,
+                    cos_phi=float(sum(cos_used) / len(cos_used)) if cos_used else None,
+                )
+            )
+        # Elevador (FR-077, FR-078).
+        central = "operation_mode" in us.columns and bool(
+            us["operation_mode"].eq(CENTRAL_DISPATCH).any()
+        )
+        cur = {
+            str(u.unit_id): curated[str(u.unit_id)]
+            for _, u in on_units.iterrows()
+            if str(u.unit_id) in curated
+        }
+        uncovered = [u for _, u in on_units.iterrows() if str(u.unit_id) not in cur]
+        trafos = {tid: params for tid, params in cur.values()}
+        if trafos:
+            sn = sum(p[1] for p in trafos.values())
+            vk = sum(p[2] for p in trafos.values()) / len(trafos)
+            vkr = sum(p[3] for p in trafos.values()) / len(trafos)
+            vn_lv = sorted(p[0] for p in trafos.values())[len(trafos) // 2]
+            kind: StepUpKind = "mixto" if uncovered else "curado"
+            if uncovered:
+                sn += sum(
+                    float(u.p_max_mw) / _cos_phi(u.get("cos_phi"), vcfg.cos_phi_default)[0]
+                    for u in uncovered
+                    if pd.notna(u.p_max_mw)
+                )
+        elif central and sample:
+            s_on = (
+                sum(
+                    float(u.p_max_mw) / _cos_phi(u.get("cos_phi"), vcfg.cos_phi_default)[0]
+                    for _, u in on_units.iterrows()
+                    if pd.notna(u.p_max_mw)
+                )
+                or float(g.p_mw) / vcfg.cos_phi_default
+            )
+            sn = s_on
+            vk, vkr, vn_lv = vrules.generic_step_up(s_on, sample, vcfg.generic_step_up_bins_mva)
+            kind = "generico"
+        else:
+            continue
+        sn = max(sn, 1.05 * float(g.p_mw))
+        term = f"{g.gen_id}{FLOW_BUS_SUFFIX}"
+        out.at[i, "terminal_bus"] = term
+        out.at[i, "step_up_kind"] = kind
+        out.at[i, "vm_pu"] = vcfg.setpoint_start_pu
+        step_rows.append(
+            {
+                "step_up_id": f"{FLOW_TRAFO_PREFIX}{g.gen_id}",
+                "gen_id": str(g.gen_id),
+                "hv_bus": str(g.bus),
+                "lv_bus": term,
+                "sn_mva": float(sn),
+                "vk_percent": float(vk),
+                "vkr_percent": float(vkr),
+                "vn_lv_kv": float(vn_lv),
+                "trafo_ids": sorted(trafos),
+                "kind": kind,
+            }
+        )
+        uses.append(
+            StepUpUse(
+                gen_id=str(g.gen_id),
+                kind=kind,
+                trafo_ids=sorted(trafos),
+                sn_mva=float(sn),
+                vk_percent=float(vk),
+                vn_lv_kv=float(vn_lv),
+                units_online=len(on_units),
+            )
+        )
+    step_df = pd.DataFrame(
+        step_rows,
+        columns=[
+            "step_up_id",
+            "gen_id",
+            "hv_bus",
+            "lv_bus",
+            "sn_mva",
+            "vk_percent",
+            "vkr_percent",
+            "vn_lv_kv",
+            "trafo_ids",
+            "kind",
+        ],
+    )
+    return _VoltageModelOut(gens=out, step_ups=step_df, step_up_uses=uses, q_imputed=imputed)
+
+
+def _switchable_shunts(shunts: pd.DataFrame, line_reactor_marker: str) -> pd.DataFrame:
+    """`switchable`: condensadores y reactores maniobrables que no son de línea (FR-080, F7)."""
+    out = shunts.copy()
+    maneuverable = (
+        out["maneuverable"].fillna(False).astype(bool)
+        if "maneuverable" in out.columns
+        else pd.Series(False, index=out.index)
+    )
+    line_reactor = (out["kind"] == "reactor") & out["name"].astype(str).str.upper().str.contains(
+        line_reactor_marker.upper(), regex=False
+    )
+    out["switchable"] = maneuverable & ~line_reactor
+    return out
+
+
+def _voltage_model_assumptions(cfg: LoadedConfig) -> dict[str, Any]:
+    """Supuestos del modelo de tensión del caso (spec 005, S32–S39), con su fuente (FR-089)."""
+    v = cfg.config.voltage
+    if v.model == "simple":
+        return {"modelo": "simple", "fuente": v.model_source}
+    return {
+        "modelo": "controlado",
+        "fuente": v.model_source,
+        "limites_q": {
+            "q_min_ratio": v.q_min_ratio,
+            "cos_phi_por_defecto": v.cos_phi_default,
+            "fuente": v.q_limits_source,
+        },
+        "unidades_en_linea": {"regla": v.units_online_rule, "fuente": v.units_online_source},
+        "elevador_generico": {
+            "rangos_mva": list(v.generic_step_up_bins_mva),
+            "fuente": v.generic_step_up_source,
+        },
+        "bandas": {
+            "condensador": [v.capacitor_in_below_pu, v.capacitor_out_above_pu],
+            "reactor": [v.reactor_out_below_pu, v.reactor_in_above_pu],
+            "reactor_500kv_entra": v.reactor_in_above_500_pu,
+            "tap": list(v.tap_band_pu),
+            "fuente": v.shunt_bands_source,
+        },
+        "consigna": {
+            "inicial_pu": v.setpoint_start_pu,
+            "banda_pu": [v.setpoint_min_pu, v.setpoint_max_pu],
+            "paso_pu": v.setpoint_step_pu,
+            "fuente": v.setpoint_source,
+        },
+        "control": {
+            "max_iteraciones": v.max_iterations,
+            "saltos": v.setpoint_search_hops,
+            "generadores_por_barra": v.setpoint_gens_per_bus,
+            "fuente": v.control_loop_source,
+        },
+        "n1": "los equipos de control quedan en el estado del caso base (S37)",
+    }
+
+
 def _locate_demand(
     demand: pd.DataFrame,
     model_buses: set[str],
@@ -756,7 +1033,11 @@ def build_case(
             "vkr_percent": partial3.vkr_hv_percent,
             "pfe_kw": partial3.pfe_kw,
             "i0_percent": partial3.i0_percent,
-            "tap_side": partial3.tap_side.where(partial3.tap_side != "lv", "hv"),
+            # En el tridevanado el tap puede ir en el devanado medio, que en el HV–MV reducido es
+            # el lado de baja (spec 005, FR-081); el terciario no entra y su tap pasa a alta.
+            "tap_side": partial3.tap_side.map(lambda s: {"lv": "hv", "mv": "lv"}.get(s, s)),
+            "tap_side_corrected": partial3.tap_side == "mv",
+            "ltc": partial3["ltc"] if "ltc" in partial3.columns else False,
             "tap_min": partial3.tap_min,
             "tap_max": partial3.tap_max,
             "tap_neutral": partial3.tap_neutral,
@@ -764,6 +1045,7 @@ def build_case(
             "tap_step_percent": partial3.tap_step_percent,
         }
     )
+    t2 = t2.assign(tap_side_corrected=False)
     t2 = pd.concat([t2, as2w], ignore_index=True) if not as2w.empty else t2
 
     shunts = t.shunts[
@@ -791,6 +1073,17 @@ def build_case(
     loads, p_demand, p_demand_unlocated = _locate_demand(
         demand, model_buses, declared_buses, frontier, equivalences_with_alias, on, report
     )
+    controlled = c.voltage.model == "controlado"
+    step_ups = pd.DataFrame()
+    step_up_uses: list[StepUpUse] = []
+    q_imputed: list[QLimitImputation] = []
+    if controlled and not gens.empty:
+        vm_out = _controlled_generation(
+            gens, t.generators, equivalences_with_alias, on, t.trafos2w, t.trafos3w, cfg
+        )
+        gens, step_ups = vm_out.gens, vm_out.step_ups
+        step_up_uses, q_imputed = vm_out.step_up_uses, vm_out.q_imputed
+    shunts = _switchable_shunts(shunts, c.voltage.line_reactor_marker)
     ref_bus, ref_reason = choose_angle_ref(gens, buses, c.network.angle_ref_bus)
     gens["is_angle_ref"] = gens.bus == ref_bus
     gens.loc[gens.is_angle_ref, "is_angle_ref"] = [True] + [False] * (
@@ -834,6 +1127,7 @@ def build_case(
         sgens=sgens,
         shunts=shunts,
         loads=loads,
+        step_ups=step_ups,
     )
     net = build_net(model, F_HZ, S_BASE_MVA)
     islands = islands_service.detect_and_isolate(net, ref_bus)
@@ -861,6 +1155,12 @@ def build_case(
             str(b) for b in model_bus_df.bus_id[_missing_subarea(model_bus_df)]
         ),
         balance=balance,
+        voltage_model=c.voltage.model,
+        step_ups=step_up_uses,
+        q_limits_imputed=q_imputed,
+        tap_side_corrected=sorted(
+            str(x) for x in t2.trafo_id[t2.tap_side_corrected.fillna(False).astype(bool)]
+        ),
     )
     inputs = make_inputs(snapshot, dispatch_snapshot, period, equivalences, cfg, sinsim_version)
     weights = gens.set_index("gen_id").slack_weight
@@ -921,6 +1221,7 @@ def build_case(
         },
         "traslados_frontera": len(report.transfers),
         "taps": {"politica": c.trafo.tap_policy, "fuente": c.trafo.tap_source},
+        "modelo_tension": _voltage_model_assumptions(cfg),
         "i0_percent": {"valor": c.trafo.i0_percent, "fuente": c.trafo.i0_source},
         "svc_statcom": "modelados como fuentes de reactiva con consigna de tensión (D-6)",
         "imputacion": {
